@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:staging": "node -e \"const fs=require('fs'); const p='.env.staging.local'; if(!fs.existsSync(p)){console.error('Missing .env.staging.local');process.exit(1)} const e=fs.readFileSync(p,'utf8'); if(!e.includes('edvlkxsxnfnhrtswfjdz.supabase.co')){console.error('Staging URL check failed');process.exit(1)}\" && npx next dev --hostname 127.0.0.1 --port 3001",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

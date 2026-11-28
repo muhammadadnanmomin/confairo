@@ -9,6 +9,9 @@ const supabaseAdmin = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
 /* ------------------------------------------------------------------ */
@@ -24,21 +27,34 @@ async function authenticateUser(req: NextRequest) {
 }
 
 async function getConference(conferenceId: string) {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("conferences")
-    .select("id, organizer_id, is_published, title")
+    .select("id, organizer_id, is_published, title, organization_id, moderation_status")
     .eq("id", conferenceId)
     .single();
-  return data;
+  return { data, error };
 }
 
-async function isAdmin(userId: string): Promise<boolean> {
-  const { data } = await supabaseAdmin
+async function isOrgMember(
+  userId: string,
+  organizationId: string
+): Promise<{ member: boolean; error: unknown }> {
+  const { data, error } = await supabaseAdmin
+    .from("organization_members")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  return { member: !error && !!data, error };
+}
+
+async function isAdmin(userId: string): Promise<{ admin: boolean; error: unknown }> {
+  const { data, error } = await supabaseAdmin
     .from("profiles")
     .select("role")
     .eq("id", userId)
     .single();
-  return data?.role === "admin";
+  return { admin: !error && data?.role === "admin", error };
 }
 
 /* ------------------------------------------------------------------ */
@@ -48,7 +64,7 @@ async function isAdmin(userId: string): Promise<boolean> {
 /*                                                                      */
 /*  PUBLISH (publish=true):                                             */
 /*    - User must be authenticated                                      */
-/*    - User must be conferences.organizer_id (owner)                   */
+/*    - User must be conferences.organizer_id (owner) or admin          */
 /*    - Owner must have valid organizer verification                    */
 /*    - Sets is_published = true via service-role client                */
 /*                                                                      */
@@ -64,22 +80,36 @@ async function isAdmin(userId: string): Promise<boolean> {
 /* ------------------------------------------------------------------ */
 
 export async function POST(req: NextRequest) {
-  /* ---- 1. Parse body ---- */
-  let body: { conferenceId?: string; publish?: boolean };
+  /* ---- 1. Parse body & runtime type validation ---- */
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json(
-      { error: "Invalid request body" },
+      { error: "Invalid request body: JSON payload expected" },
       { status: 400 }
     );
   }
 
-  const { conferenceId, publish } = body;
-
-  if (!conferenceId || typeof publish !== "boolean") {
+  if (!body || typeof body !== "object") {
     return NextResponse.json(
-      { error: "conferenceId (string) and publish (boolean) are required" },
+      { error: "Invalid request body: object expected" },
+      { status: 400 }
+    );
+  }
+
+  const { conferenceId, publish } = body as Record<string, unknown>;
+
+  if (!conferenceId || typeof conferenceId !== "string" || !UUID_REGEX.test(conferenceId)) {
+    return NextResponse.json(
+      { error: "conferenceId must be a valid UUID string" },
+      { status: 400 }
+    );
+  }
+
+  if (typeof publish !== "boolean") {
+    return NextResponse.json(
+      { error: "publish (boolean) is required" },
       { status: 400 }
     );
   }
@@ -94,7 +124,21 @@ export async function POST(req: NextRequest) {
   }
 
   /* ---- 3. Load conference ---- */
-  const conf = await getConference(conferenceId);
+  const { data: conf, error: confError } = await getConference(conferenceId);
+  if (confError && !conf) {
+    // Distinguish DB failure from genuine not-found (PGRST116 = single row not found)
+    if (typeof confError === "object" && confError !== null && "code" in confError && (confError as { code: string }).code === "PGRST116") {
+      return NextResponse.json(
+        { error: "Conference not found" },
+        { status: 404 }
+      );
+    }
+    console.error("Conference lookup error:", confError);
+    return NextResponse.json(
+      { error: "Failed to load conference" },
+      { status: 500 }
+    );
+  }
   if (!conf) {
     return NextResponse.json(
       { error: "Conference not found" },
@@ -103,8 +147,19 @@ export async function POST(req: NextRequest) {
   }
 
   /* ---- 4. Authorization ---- */
-  const userIsOwner = conf.organizer_id === user.id;
-  const userIsAdmin = await isAdmin(user.id);
+  // Explicit null-owner handling: null organizer_id is never equal to any user ID.
+  // This fails closed — only admins can act on ownerless conferences.
+  const userIsOwner = conf.organizer_id != null && conf.organizer_id === user.id;
+  const { admin: userIsAdmin, error: adminError } = await isAdmin(user.id);
+
+  // Fail closed: if admin lookup fails, deny access rather than silently granting/denying
+  if (adminError) {
+    console.error("Admin role lookup error:", adminError);
+    return NextResponse.json(
+      { error: "Failed to verify user permissions" },
+      { status: 500 }
+    );
+  }
 
   // Must be owner or admin
   if (!userIsOwner && !userIsAdmin) {
@@ -114,17 +169,49 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  /* ---- 4b. Organization membership check (PUBLISH only, non-admin) ---- */
+  if (publish && !userIsAdmin && conf.organization_id) {
+    const { member: memberOfOrg, error: orgError } = await isOrgMember(user.id, conf.organization_id);
+    if (orgError) {
+      console.error("Organization membership lookup error:", orgError);
+      return NextResponse.json(
+        { error: "Failed to verify organization membership" },
+        { status: 500 }
+      );
+    }
+    if (!memberOfOrg) {
+      return NextResponse.json(
+        {
+          error: "Organization membership required",
+          detail:
+            "You must be a member of the conference's organization to publish it.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
+  /* ---- 4c. Moderation status check (PUBLISH only) ---- */
+  if (publish) {
+    if (conf.moderation_status !== "approved") {
+      return NextResponse.json(
+        {
+          error: "Moderation approval required",
+          detail: `This conference cannot be published because its current moderation status is '${conf.moderation_status || "draft"}'. It must be reviewed and approved by an administrator before publication.`,
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   /* ---- 5. Verification check (PUBLISH only, non-admin only) ---- */
   if (publish && !userIsAdmin) {
     try {
       await requireVerifiedOrganizer(user.id);
     } catch (err: unknown) {
-      // Verification check failed — distinguish between
-      // "not verified" and "database error"
       const message =
         err instanceof Error ? err.message : "Verification check failed";
 
-      // If it's a database/service error, return 500
       if (message.startsWith("Verification check failed:")) {
         return NextResponse.json(
           { error: "Unable to verify organizer status. Please try again later." },
@@ -132,7 +219,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Not verified
       return NextResponse.json(
         {
           error: "Organizer verification required",
@@ -156,14 +242,39 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  /* ---- 7. Update via service-role ---- */
-  const { error: updateError } = await supabaseAdmin
-    .from("conferences")
-    .update({ is_published: publish })
-    .eq("id", conferenceId);
+  /* ---- 7. Atomic publish & audit log via database RPC ---- */
+  const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc(
+    "rpc_toggle_conference_publish",
+    {
+      p_conference_id: conferenceId,
+      p_publish: publish,
+      p_actor_id: user.id,
+      p_actor_role: userIsAdmin ? "admin" : "organizer",
+    }
+  );
 
-  if (updateError) {
-    console.error("Publish update error:", updateError);
+  if (rpcError) {
+    const msg = rpcError.message || "";
+    if (rpcError.code === "42501") {
+      return NextResponse.json(
+        { error: "Forbidden", detail: msg || "Not authorized to change publication status." },
+        { status: 403 }
+      );
+    }
+    if (rpcError.code === "P0002") {
+      return NextResponse.json(
+        { error: "Conference not found" },
+        { status: 404 }
+      );
+    }
+    if (rpcError.code === "22000") {
+      return NextResponse.json(
+        { error: "Invalid state transition", detail: msg },
+        { status: 400 }
+      );
+    }
+
+    console.error("Publish RPC error:", rpcError);
     return NextResponse.json(
       { error: "Failed to update conference publication status" },
       { status: 500 }

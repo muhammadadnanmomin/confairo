@@ -157,6 +157,9 @@ export default function ConferenceForm({
     const [loading, setLoading] = useState(false);
     const [pageLoading, setPageLoading] = useState(mode === "edit");
     const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+    const [isPublished, setIsPublished] = useState(false);
+    const [moderationStatus, setModerationStatus] = useState<string>("draft");
+    const [rejectionReason, setRejectionReason] = useState<string | null>(null);
 
     /* ---- Basic Info ---- */
     const [title, setTitle] = useState("");
@@ -301,6 +304,9 @@ export default function ConferenceForm({
         }
 
         /* Populate all fields */
+        setIsPublished(Boolean(data.is_published));
+        setModerationStatus(data.moderation_status || "draft");
+        setRejectionReason(data.rejection_reason || null);
         setTitle(data.title || "");
         setShortName(data.short_name || "");
         setDescription(data.description || "");
@@ -832,9 +838,15 @@ export default function ConferenceForm({
                 onSuccess?.();
             } else {
                 /* --- UPDATE --- */
+                // Defense-in-depth: strip fields that must not be changed
+                // via direct client update (enforced by DB triggers, but
+                // also prevented here for better error UX).
+                const { is_published, organizer_id, organization_id, ...safePayload } =
+                    payload as Record<string, unknown>;
+
                 const { error } = await supabase
                     .from("conferences")
-                    .update(payload)
+                    .update(safePayload)
                     .eq("id", conferenceId!);
 
                 if (error) {
@@ -847,7 +859,7 @@ export default function ConferenceForm({
                 }
 
                 /* --- Upsert category fees --- */
-                if (paymentRequired) {
+                if (paymentRequired && !isPublished) {
                     const feeRows = FEE_CATEGORIES.map((cat) => {
                         const f = categoryFees[cat];
                         const isListener = cat === "Listener";
@@ -925,6 +937,36 @@ export default function ConferenceForm({
             <h2 className="text-xl font-semibold">
                 {mode === "create" ? "Create Conference" : "Edit Conference"}
             </h2>
+
+            {mode === "edit" && isPublished && (
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-600 dark:text-amber-400">
+                    <p className="font-medium">Published Conference — Material Fields Protected</p>
+                    <p className="mt-1 text-xs opacity-90">
+                        This conference is live. Material fields (title, short name, dates, deadlines, contact info, external links, payment settings, and fee categories) cannot be changed directly to protect registered participants. Non-material details (description, venue, tracks, guidelines, and assets) can be updated.
+                    </p>
+                </div>
+            )}
+
+            {mode === "edit" && !isPublished && moderationStatus === "approved" && (
+                <div className="rounded-md border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-600 dark:text-blue-400">
+                    <p className="font-medium">Approved Conference — Re-Review Invalidation Notice</p>
+                    <p className="mt-1 text-xs opacity-90">
+                        This conference is currently approved for publication. Modifying any material field (title, dates, deadlines, contact info, payment settings, or fees) will automatically invalidate this approval, reset the conference to draft, and require moderator re-review before publication.
+                    </p>
+                </div>
+            )}
+
+            {mode === "edit" && moderationStatus === "rejected" && rejectionReason && (
+                <div className="rounded-md border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-400">
+                    <p className="font-medium">Revisions Requested by Administrator</p>
+                    <p className="mt-1 text-xs opacity-90">
+                        Reviewer Feedback: {rejectionReason}
+                    </p>
+                    <p className="mt-1 text-xs opacity-75">
+                        Please update the requested details and resubmit the conference for review from your conferences dashboard.
+                    </p>
+                </div>
+            )}
 
             {/* ---------------------------------------------------------- */}
             {/*  1. BASIC INFORMATION                                       */}

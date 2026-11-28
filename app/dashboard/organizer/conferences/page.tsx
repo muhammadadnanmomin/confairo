@@ -22,6 +22,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 
 import { toast } from "@/components/ui/use-toast";
 import Link from "next/link";
@@ -51,6 +52,8 @@ import {
   Lock,
   Crown,
   UserCheck,
+  Clock,
+  Send,
 } from "lucide-react";
 
 const supabase = createClient();
@@ -100,6 +103,9 @@ export default function OrganizerConferences() {
   const [ownerConferenceIds, setOwnerConferenceIds] = useState<Set<string>>(new Set());
   const [conferenceRoles, setConferenceRoles] = useState<Record<string, "owner" | "organizer">>({});
   const [roleFilter, setRoleFilter] = useState<"all" | "owned" | "co-organized">("all");
+  const [submitReviewConf, setSubmitReviewConf] = useState<{ id: string; title: string; isResubmit: boolean } | null>(null);
+  const [submitNotes, setSubmitNotes] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   /* Load conferences */
   async function loadConferences() {
@@ -227,9 +233,108 @@ export default function OrganizerConferences() {
     }
   }
 
+  /* Submit for Review */
+  async function handleSubmitReview() {
+    if (!submitReviewConf) return;
+    setSubmittingReview(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return;
+
+      const res = await fetch("/api/organizer/conferences/submit-review", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          conferenceId: submitReviewConf.id,
+          notes: submitNotes,
+        }),
+      });
+
+      const result = await res.json();
+      if (!res.ok) {
+        toast({
+          variant: "destructive",
+          title: "Submission failed",
+          description: result.error || "Could not submit conference for review.",
+        });
+        return;
+      }
+
+      toast({
+        title: "Submitted for Review",
+        description: "Your conference is now under review by an administrator.",
+      });
+      setSubmitReviewConf(null);
+      setSubmitNotes("");
+      loadConferences();
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "Network error",
+        description: "Failed to connect to review service.",
+      });
+    } finally {
+      setSubmittingReview(false);
+    }
+  }
+
+
+  /* Withdraw review submission */
+  async function handleWithdrawReview(id: string) {
+    if (!confirm("Withdraw this conference from review? It will return to draft status so you can make edits.")) return;
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return;
+
+      const res = await fetch("/api/organizer/conferences/withdraw", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ conferenceId: id }),
+      });
+
+      const result = await res.json();
+      if (!res.ok) {
+        toast({
+          variant: "destructive",
+          title: "Withdrawal failed",
+          description: result.detail || result.error || "Could not withdraw submission.",
+        });
+        return;
+      }
+
+      toast({
+        title: "Submission Withdrawn",
+        description: "Conference returned to draft status. You can now edit and resubmit.",
+      });
+      loadConferences();
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "Network error",
+        description: "Failed to connect to withdrawal service.",
+      });
+    }
+  }
 
   /* Delete */
   async function deleteConference(id: string) {
+    const conf = conferences.find((c) => c.id === id);
+    if (conf?.moderation_status && conf.moderation_status !== "draft") {
+      toast({
+        variant: "destructive",
+        title: "Cannot delete conference",
+        description: "Conferences that have entered review or have moderation history cannot be deleted. You can unpublish or withdraw the conference instead.",
+      });
+      return;
+    }
+
     if (!confirm("Delete this conference?")) return;
 
     const { error } = await supabase
@@ -241,7 +346,9 @@ export default function OrganizerConferences() {
       toast({
         variant: "destructive",
         title: "Delete failed",
-        description: error.message,
+        description: error.message.includes("moderation history")
+          ? "Conferences with moderation history cannot be deleted. Moderation audit records must be preserved."
+          : error.message,
       });
       return;
     }
@@ -495,16 +602,45 @@ export default function OrganizerConferences() {
                         </Badge>
                       )}
 
-                      {/* Published / Draft */}
-                      <Badge
-                        className={`text-xs shrink-0 ${c.is_published
-                          ? "bg-success-surface text-success border-success/30 hover:bg-success-surface"
-                          : "bg-muted text-muted-foreground border-border hover:bg-muted"
-                          }`}
-                      >
-                        {c.is_published ? "Published" : "Draft"}
-                      </Badge>
+                      {/* Moderation & Publication status badges */}
+                      {c.moderation_status === "approved" ? (
+                        <Badge className="text-xs shrink-0 bg-success-surface text-success border-success/30 hover:bg-success-surface gap-1">
+                          <CheckCircle className="h-3 w-3" />
+                          Approved
+                        </Badge>
+                      ) : c.moderation_status === "pending_review" ? (
+                        <Badge className="text-xs shrink-0 bg-info-surface text-info border-info/30 hover:bg-info-surface gap-1">
+                          <Clock className="h-3 w-3" />
+                          In Review
+                        </Badge>
+                      ) : c.moderation_status === "rejected" ? (
+                        <Badge className="text-xs shrink-0 bg-destructive/10 text-destructive border-destructive/30 hover:bg-destructive/10 gap-1">
+                          <AlertTriangle className="h-3 w-3" />
+                          Revisions Requested
+                        </Badge>
+                      ) : (
+                        <Badge className="text-xs shrink-0 bg-muted text-muted-foreground border-border hover:bg-muted">
+                          Draft
+                        </Badge>
+                      )}
+
+                      {c.is_published && (
+                        <Badge className="text-xs shrink-0 bg-emerald-500/10 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 gap-1">
+                          <Eye className="h-3 w-3" />
+                          Published
+                        </Badge>
+                      )}
                     </div>
+
+                    {/* Rejection Feedback Banner */}
+                    {c.moderation_status === "rejected" && c.rejection_reason && (
+                      <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-destructive" />
+                        <div className="flex-1">
+                          <span className="font-semibold">Reviewer Feedback:</span> {c.rejection_reason}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Date + Meta Row */}
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -593,28 +729,66 @@ export default function OrganizerConferences() {
 
                 {/* ---- Right: Action Buttons ---- */}
                 <div className="flex flex-wrap gap-2 shrink-0 sm:pt-1">
-                  {/* Publish/Unpublish — owner only */}
+                  {/* Publish/Submit review — owner only */}
                   {ownerConferenceIds.has(c.id) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        togglePublish(c.id, !c.is_published)
-                      }
-                      className="gap-1.5"
-                    >
+                    <>
                       {c.is_published ? (
-                        <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => togglePublish(c.id, false)}
+                          className="gap-1.5"
+                        >
                           <EyeOff className="h-3.5 w-3.5" />
                           Unpublish
-                        </>
-                      ) : (
-                        <>
+                        </Button>
+                      ) : c.moderation_status === "approved" ? (
+                        <Button
+                          size="sm"
+                          onClick={() => togglePublish(c.id, true)}
+                          className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                        >
                           <Eye className="h-3.5 w-3.5" />
                           Publish
-                        </>
+                        </Button>
+                      ) : c.moderation_status === "pending_review" ? (
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled
+                            className="gap-1.5 opacity-70 cursor-not-allowed"
+                          >
+                            <Clock className="h-3.5 w-3.5" />
+                            Under Review
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleWithdrawReview(c.id)}
+                            className="gap-1 text-xs text-amber-600 border-amber-500/30 hover:bg-amber-500/10"
+                            title="Withdraw submission back to draft to make edits"
+                          >
+                            Withdraw
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          className="gap-1.5 bg-primary hover:bg-primary/90"
+                          onClick={() =>
+                            setSubmitReviewConf({
+                              id: c.id,
+                              title: c.title,
+                              isResubmit: c.moderation_status === "rejected",
+                            })
+                          }
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          {c.moderation_status === "rejected" ? "Resubmit" : "Submit for Review"}
+                        </Button>
                       )}
-                    </Button>
+                    </>
                   )}
 
                   <Link
@@ -722,6 +896,78 @@ export default function OrganizerConferences() {
         open={showVerificationRequestDialog}
         onOpenChange={setShowVerificationRequestDialog}
       />
+
+      {/* ============================================================ */}
+      {/*  Submit for Review Dialog                                     */}
+      {/* ============================================================ */}
+      <Dialog
+        open={!!submitReviewConf}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSubmitReviewConf(null);
+            setSubmitNotes("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {submitReviewConf?.isResubmit ? "Resubmit for Review" : "Submit Conference for Review"}
+            </DialogTitle>
+            <DialogDescription>
+              Your conference details will be reviewed by an administrator. Once approved, you will be able to publish the conference publicly.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div>
+              <p className="text-sm font-medium mb-1">Conference</p>
+              <p className="text-sm text-muted-foreground font-mono bg-muted p-2 rounded">
+                {submitReviewConf?.title}
+              </p>
+            </div>
+
+            <div>
+              <label className="text-sm font-medium mb-1.5 block">
+                Notes for Moderator (Optional)
+              </label>
+              <Textarea
+                placeholder="Add any specific context, institutional website, or notes for the reviewing team..."
+                value={submitNotes}
+                onChange={(e) => setSubmitNotes(e.target.value)}
+                rows={3}
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSubmitReviewConf(null);
+                setSubmitNotes("");
+              }}
+              disabled={submittingReview}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSubmitReview}
+              disabled={submittingReview}
+              className="gap-1.5"
+            >
+              {submittingReview ? (
+                "Submitting..."
+              ) : (
+                <>
+                  <Send className="h-3.5 w-3.5" />
+                  {submitReviewConf?.isResubmit ? "Resubmit Conference" : "Submit Conference"}
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

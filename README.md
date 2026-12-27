@@ -1,36 +1,146 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Confairo
 
-## Getting Started
+Confairo is a full-stack academic conference management platform built with Next.js and Supabase. It handles the full lifecycle of a conference — from organizer onboarding and admin moderation to paper submissions, peer review, payments, schedules, proceedings, and verifiable certificates.
 
-First, run the development server:
+I built this to solve the messy reality of running academic conferences across spreadsheets, Google Forms, email threads, and separate payment links.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## What it does
+
+**Organizers**
+- Create and manage conferences, tracks, deadlines, and tiered registration fees (physical, virtual, full paper, abstract, listener)
+- Invite co-organizers and assign reviewers (including AI-assisted reviewer matching via `/api/ai/smart-assign`)
+- Submit conferences for admin review and withdraw/edit drafts when revisions are requested
+- Track registrations, manage schedules, and export schedule PDFs
+- Upload conference proceedings and organizer signatures for certificate generation
+- View payment ledger, manage bank details, and track payouts
+
+**Participants / Authors**
+- Register and submit papers with category-based fee calculation
+- Complete payments through Razorpay (orders, verification, and webhook handling)
+- Receive submission, review decision, and schedule email notifications
+- Download generated certificates tied to per-author PDF hashes and QR verification links
+
+**Reviewers**
+- Accept reviewer invitations and evaluate assigned submissions
+- Run AI-assisted paper review and plagiarism checks
+
+**Admins**
+- Verify organizer institutional affiliation (email domain or manual review)
+- Review, approve, or reject submitted conferences with public feedback and private internal notes
+- Inspect immutable moderation audit logs
+- Process organizer payouts and manage chatbot knowledge base/settings
+
+## Architecture & Engineering Notes
+
+A few design decisions that went beyond standard CRUD:
+
+- **Database-enforced moderation & publishing:** Conferences move through `draft → pending_review → approved | rejected` separately from `is_published`. State transitions go through server API routes backed by atomic PostgreSQL `SECURITY DEFINER` RPCs (`rpc_submit_conference_review`, `rpc_withdraw_conference_review`, `rpc_perform_conference_review`, `rpc_toggle_conference_publish`) with `FOR UPDATE` row locks and pinned `search_path = pg_catalog, pg_temp`.
+- **Fail-closed authorization:** Direct client writes cannot publish a conference, bypass moderation, or edit review metadata. Triggers block material field and fee changes while a conference is `pending_review`, invalidate approval on material edits, and enforce anti-self-approval across owners, co-organizers, and organization admins.
+- **Audit trail permanence:** `conference_moderation_logs` is append-only (UPDATE/DELETE blocked by trigger) with `ON DELETE RESTRICT` so moderation history cannot be wiped by deleting a conference.
+- **Row-Level Security (RLS):** Scoped policies across conferences, fee categories, internal admin notes, moderation logs, and notifications.
+- **Payments & ledger:** Razorpay order creation, server-side signature verification, webhook logging, fee breakdown tracking, organizer ledger entries, and slot/AI credit purchases.
+- **Document pipeline:** Server-side certificate generation (`@react-pdf/renderer`, `pdf-lib`, `qrcode`), PDF hashing, DOCX parsing (`mammoth`, `docxtemplater`), and schedule PDF exports (`jspdf`, `puppeteer`).
+
+## Tech Stack
+
+- **Framework:** Next.js 16 (App Router), React 19, TypeScript 5
+- **Styling & UI:** Tailwind CSS 4, Radix UI, Lucide icons, `next-themes`, `sonner`
+- **Database & Auth:** Supabase (PostgreSQL, Auth, Storage, RLS, RPCs)
+- **Payments:** Razorpay
+- **Email:** Resend
+- **AI:** Google Gemini (`@google/genai`) and OpenAI SDK (paper review, smart reviewer assignment, plagiarism checks, support chatbot)
+- **Documents:** `@react-pdf/renderer`, `pdf-lib`, `jspdf`, `puppeteer`, `qrcode`, `mammoth`, `unpdf`, `docx`
+- **Validation & State:** Zod, React Hook Form, Zustand
+
+## Project Structure
+
+```text
+app/
+  (auth)/            # Login, signup, auth flows
+  (public)/          # Public conference pages and discovery
+  dashboard/
+    admin/           # Conference moderation, payouts, verification, chatbot
+    organizer/       # Conferences, schedules, co-organizers, ledger
+    participant/     # Submissions, registrations, certificates
+    reviewer/        # Assigned papers and reviews
+    billing/         # Conference slots and AI credits
+    onboarding/      # New user setup
+    settings/        # Account & organization settings
+  api/               # Route handlers (moderation, publish, payments, AI, PDFs, email)
+components/          # Reusable UI and domain components
+lib/                 # Supabase clients, verification, organizations, plans, tests
+supabase/
+  migrations/        # Versioned SQL schema, RLS policies, triggers, and RPCs
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Key API Routes
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Area | Endpoints |
+| --- | --- |
+| Moderation & Publishing | `/api/organizer/conferences/submit-review`, `/api/organizer/conferences/withdraw`, `/api/admin/conferences/review`, `/api/organizer/publish` |
+| Verification | `/api/verification/request-email`, `/api/verification/confirm-email`, `/api/verification/status` |
+| Payments & Payouts | `/api/payment/create-order`, `/api/payment/verify`, `/api/payment/webhook`, `/api/payouts/*`, `/api/billing/*` |
+| AI & Reviews | `/api/review-paper`, `/api/plagiarism-check`, `/api/ai/smart-assign`, `/api/ai-credits/*`, `/api/chatbot/*` |
+| Documents | `/api/generate-certificate`, `/api/certificates/list`, `/api/export-schedule-pdf`, `/api/proceedings/upload` |
+| Email | `/api/send-submission-email`, `/api/send-decision-email`, `/api/send-reviewer-invite`, `/api/send-schedule-notification` |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Local Setup
 
-## Learn More
+1. **Install dependencies**
 
-To learn more about Next.js, take a look at the following resources:
+   ```bash
+   npm install
+   ```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+2. **Configure environment variables**
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+   Create `.env.local` using `.env.staging.example` as a starting point (never commit real keys):
 
-## Deploy on Vercel
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+   SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+   ```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+   Additional integrations (payments, email, AI) read their respective keys in the corresponding `app/api/` route handlers.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+3. **Apply database migrations**
+
+   Run the SQL migrations in `supabase/migrations/` in chronological order against your Supabase project. For the moderation workflow specifically, run:
+   - `20261015_phase1_conference_security.sql`
+   - `20261018_phase2_conference_moderation.sql`
+   - `20261019_phase2_security_remediation.sql`
+   - `20261020_phase2_fee_and_coorganizer_hotfix.sql`
+   - `20261021_phase2_moderation_invariants.sql`
+   - `20261025_null_owner_authorization_fix.sql`
+
+4. **Start the dev server**
+
+   ```bash
+   npm run dev
+   ```
+
+   For isolated staging development (expects `.env.staging.local`):
+
+   ```bash
+   npm run dev:staging
+   ```
+
+## Scripts
+
+```bash
+npm run dev          # Start Next.js dev server
+npm run dev:staging  # Start against isolated staging env on port 3001
+npm run build        # Production build
+npm run start        # Start production server
+npm run lint         # Run ESLint
+```
+
+## Security Tests
+
+Integration tests covering conference moderation, RLS isolation, anti-self-approval, and null-owner fail-closed behavior live under `lib/conferences/__tests__/`:
+- `conferenceSecurity.test.ts`
+- `conferenceModeration.test.ts`
+- `securityHardening.test.ts`
+
+They are designed to run against an isolated staging Supabase project (`CONFERENCE_SECURITY_TEST_TARGET=staging`), never production.

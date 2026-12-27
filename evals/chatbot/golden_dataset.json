@@ -1,0 +1,258 @@
+[
+  {
+    "id": "q01",
+    "category": "exact_acronym",
+    "query": "What is the ICML 2026 submission deadline?",
+    "answerable": true,
+    "expected_title_contains": "ICML 2026",
+    "expected_facts": ["2026-02-01", "February 1"]
+  },
+  {
+    "id": "q02",
+    "category": "exact_acronym",
+    "query": "Where is ICLR 2026 being held and what is the registration fee?",
+    "answerable": true,
+    "expected_title_contains": "ICLR 2026",
+    "expected_facts": ["Singapore", "$800"]
+  },
+  {
+    "id": "q03",
+    "category": "exact_acronym",
+    "query": "When does CVPR 2026 take place?",
+    "answerable": true,
+    "expected_title_contains": "CVPR 2026",
+    "expected_facts": ["2026-06-10", "June 10", "Seattle"]
+  },
+  {
+    "id": "q04",
+    "category": "exact_acronym",
+    "query": "NeurIPS 2026 notification date and location",
+    "answerable": true,
+    "expected_title_contains": "NeurIPS 2026",
+    "expected_facts": ["2026-09-25", "Vancouver"]
+  },
+  {
+    "id": "q05",
+    "category": "exact_acronym",
+    "query": "ACL 2026 submission deadline and website",
+    "answerable": true,
+    "expected_title_contains": "ACL 2026",
+    "expected_facts": ["2026-02-15", "acl2026.org"]
+  },
+  {
+    "id": "q06",
+    "category": "exact_acronym",
+    "query": "AAAI 2026 conference fee",
+    "answerable": true,
+    "expected_title_contains": "AAAI 2026",
+    "expected_facts": ["$850", "Philadelphia"]
+  },
+  {
+    "id": "q07",
+    "category": "exact_acronym",
+    "query": "ICDM 2026 deadline and city",
+    "answerable": true,
+    "expected_title_contains": "ICDM 2026",
+    "expected_facts": ["2026-06-01", "Mumbai"]
+  },
+  {
+    "id": "q08",
+    "category": "exact_acronym",
+    "query": "SIGKDD KDD 2026 registration fee",
+    "answerable": true,
+    "expected_title_contains": "KDD 2026",
+    "expected_facts": ["$750", "Barcelona"]
+  },
+  {
+    "id": "q09",
+    "category": "exact_acronym",
+    "query": "ICSE 2026 dates and location",
+    "answerable": true,
+    "expected_title_contains": "ICSE 2026",
+    "expected_facts": ["2026-04-12", "Toronto", "$950"]
+  },
+  {
+    "id": "q10",
+    "category": "exact_acronym",
+    "query": "VLDB 2026 venue and submission deadline",
+    "answerable": true,
+    "expected_title_contains": "VLDB 2026",
+    "expected_facts": ["Tokyo", "2026-03-01"]
+  },
+  {
+    "id": "q11",
+    "category": "keyword_location",
+    "query": "Which conference is hosted in Mumbai India?",
+    "answerable": true,
+    "expected_title_contains": "ICDM 2026",
+    "expected_facts": ["ICDM 2026", "Mumbai"]
+  },
+  {
+    "id": "q12",
+    "category": "keyword_location",
+    "query": "Any database or distributed systems conference in Tokyo?",
+    "answerable": true,
+    "expected_title_contains": "VLDB 2026",
+    "expected_facts": ["VLDB 2026", "Tokyo"]
+  },
+  {
+    "id": "q13",
+    "category": "keyword_location",
+    "query": "NLP and LLM conference in Bangkok",
+    "answerable": true,
+    "expected_title_contains": "ACL 2026",
+    "expected_facts": ["ACL 2026", "Bangkok"]
+  },
+  {
+    "id": "q14",
+    "category": "keyword_topic",
+    "query": "Which conference focuses on object detection and image recognition?",
+    "answerable": true,
+    "expected_title_contains": "CVPR 2026",
+    "expected_facts": ["CVPR 2026", "Seattle"]
+  },
+  {
+    "id": "q15",
+    "category": "keyword_topic",
+    "query": "Conference for software testing and DevOps research",
+    "answerable": true,
+    "expected_title_contains": "ICSE 2026",
+    "expected_facts": ["ICSE 2026", "Toronto"]
+  },
+  {
+    "id": "q16",
+    "category": "semantic_paraphrase",
+    "query": "Where do I upload my research manuscript?",
+    "answerable": true,
+    "expected_title_contains": "submit a paper",
+    "expected_facts": ["Participant", "PDF"]
+  },
+  {
+    "id": "q17",
+    "category": "semantic_paraphrase",
+    "query": "What file type and max size can I upload for my submission?",
+    "answerable": true,
+    "expected_title_contains": "file formats",
+    "expected_facts": ["PDF", "15MB"]
+  },
+  {
+    "id": "q18",
+    "category": "semantic_paraphrase",
+    "query": "Can I pull back my paper after sending it in?",
+    "answerable": true,
+    "expected_title_contains": "withdraw my paper",
+    "expected_facts": ["before the review process", "Withdraw"]
+  },
+  {
+    "id": "q19",
+    "category": "semantic_paraphrase",
+    "query": "Can I change my title or PDF after hitting submit?",
+    "answerable": true,
+    "expected_title_contains": "edit my submission",
+    "expected_facts": ["until the submission deadline", "Edit"]
+  },
+  {
+    "id": "q20",
+    "category": "semantic_paraphrase",
+    "query": "Do I keep my name on the final version of an accepted paper?",
+    "answerable": true,
+    "expected_title_contains": "camera-ready",
+    "expected_facts": ["include author names", "no anonymization"]
+  },
+  {
+    "id": "q21",
+    "category": "workflow_faq",
+    "query": "How many reviews does each paper typically receive on Confairo?",
+    "answerable": true,
+    "expected_title_contains": "peer review",
+    "expected_facts": ["double-blind", "3 reviews"]
+  },
+  {
+    "id": "q22",
+    "category": "workflow_faq",
+    "query": "How do I track whether my paper is accepted or still being reviewed?",
+    "answerable": true,
+    "expected_title_contains": "check the status",
+    "expected_facts": ["My Submissions", "Under Review"]
+  },
+  {
+    "id": "q23",
+    "category": "workflow_faq",
+    "query": "Which payment methods does Confairo support for registration?",
+    "answerable": true,
+    "expected_title_contains": "registration fee",
+    "expected_facts": ["Razorpay", "UPI"]
+  },
+  {
+    "id": "q24",
+    "category": "workflow_faq",
+    "query": "How do I add co-authors to my submitted paper?",
+    "answerable": true,
+    "expected_title_contains": "co-authors",
+    "expected_facts": ["email", "Authors"]
+  },
+  {
+    "id": "q25",
+    "category": "workflow_faq",
+    "query": "What steps should I follow after my paper gets accepted?",
+    "answerable": true,
+    "expected_title_contains": "after my paper is accepted",
+    "expected_facts": ["camera-ready", "registration"]
+  },
+  {
+    "id": "q26",
+    "category": "role_guide",
+    "query": "How do I start organizing my own conference on Confairo?",
+    "answerable": true,
+    "expected_title_contains": "organizer",
+    "expected_facts": ["Dashboard", "Create Conference"]
+  },
+  {
+    "id": "q27",
+    "category": "role_guide",
+    "query": "I was invited to review papers. What should I do first?",
+    "answerable": true,
+    "expected_title_contains": "Reviewer Guide",
+    "expected_facts": ["Accept the invitation", "Dashboard"]
+  },
+  {
+    "id": "q28",
+    "category": "role_guide",
+    "query": "How do new users get started on Confairo?",
+    "answerable": true,
+    "expected_title_contains": "Getting Started",
+    "expected_facts": ["verify your email", "profile"]
+  },
+  {
+    "id": "q29",
+    "category": "unanswerable",
+    "query": "What is the submission deadline for ECCV 2027?",
+    "answerable": false,
+    "expected_title_contains": null,
+    "expected_facts": []
+  },
+  {
+    "id": "q30",
+    "category": "unanswerable",
+    "query": "Does Confairo offer flight reimbursement or travel scholarships for NeurIPS 2026?",
+    "answerable": false,
+    "expected_title_contains": null,
+    "expected_facts": []
+  },
+  {
+    "id": "q31",
+    "category": "unanswerable",
+    "query": "What is the conference venue Wi-Fi password for ICML 2026?",
+    "answerable": false,
+    "expected_title_contains": null,
+    "expected_facts": []
+  },
+  {
+    "id": "q32",
+    "category": "unanswerable",
+    "query": "Who won the best paper award at CVPR 2026?",
+    "answerable": false,
+    "expected_title_contains": null,
+    "expected_facts": []
+  }
+]

@@ -10,7 +10,30 @@ export async function getOrCreateOrganization(userId: string, name: string) {
     .eq("created_by", userId)
     .maybeSingle();
 
-  if (existing) return existing.id;
+  if (existing) {
+    // Ensure creator also has an owner membership row
+    const { data: membership } = await supabase
+      .from("organization_members")
+      .select("id")
+      .eq("organization_id", existing.id)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (!membership) {
+      const { error: memError } = await supabase
+        .from("organization_members")
+        .insert({
+          organization_id: existing.id,
+          user_id: userId,
+          role: "owner",
+        });
+      if (memError && memError.code !== "23505") {
+        console.error("Failed to backfill organization owner membership:", memError);
+      }
+    }
+
+    return existing.id;
+  }
 
   // create organization
   const { data: org, error } = await supabase
@@ -25,11 +48,15 @@ export async function getOrCreateOrganization(userId: string, name: string) {
   if (error) throw error;
 
   // add owner membership
-  await supabase.from("organization_members").insert({
-    organization_id: org.id,
-    user_id: userId,
-    role: "owner",
-  });
+  const { error: memberError } = await supabase
+    .from("organization_members")
+    .insert({
+      organization_id: org.id,
+      user_id: userId,
+      role: "owner",
+    });
+
+  if (memberError && memberError.code !== "23505") throw memberError;
 
   return org.id;
 }

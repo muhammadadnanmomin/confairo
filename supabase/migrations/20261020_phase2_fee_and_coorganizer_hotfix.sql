@@ -258,6 +258,9 @@ CREATE POLICY "conferences_co_organizer_read" ON public.conferences
 -- Drop the leaky policy that allowed anyone to read all fee categories of draft conferences
 DROP POLICY IF EXISTS "Anyone can read fee categories" ON public.conference_fee_categories;
 
+-- Drop legacy published-only policy (replaced by fee_categories_public_select checking moderation_status = 'approved')
+DROP POLICY IF EXISTS "Public can read published conference fees" ON public.conference_fee_categories;
+
 -- Drop the old management policy to replace it with a comprehensive staff/admin policy
 DROP POLICY IF EXISTS "Organizer can manage fee categories" ON public.conference_fee_categories;
 

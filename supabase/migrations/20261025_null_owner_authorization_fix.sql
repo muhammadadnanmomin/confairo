@@ -207,12 +207,96 @@ END;
 $$;
 
 -- ============================================================================
+-- STEP 2b: HARDEN rpc_withdraw_conference_review — NULL-SAFE CHECK & SEARCH_PATH
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.rpc_withdraw_conference_review(
+  p_conference_id uuid,
+  p_actor_id uuid,
+  p_reason text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_conf record;
+BEGIN
+  -- Lock conference row
+  SELECT id, title, organizer_id, organization_id, moderation_status
+  INTO v_conf
+  FROM public.conferences
+  WHERE id = p_conference_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Conference not found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Authorization check: caller must be organizer or co-organizer (NULL-safe)
+  IF v_conf.organizer_id IS DISTINCT FROM p_actor_id AND NOT EXISTS (
+    SELECT 1 FROM public.conference_organizers co
+    WHERE co.conference_id = p_conference_id AND co.user_id = p_actor_id
+  ) THEN
+    RAISE EXCEPTION 'Only the conference owner or co-organizer can withdraw review submission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- State check
+  IF v_conf.moderation_status IS DISTINCT FROM 'pending_review' THEN
+    RAISE EXCEPTION 'Conference is not pending review. Current status is %', v_conf.moderation_status
+      USING ERRCODE = '22000';
+  END IF;
+
+  -- Atomic update
+  UPDATE public.conferences
+  SET moderation_status = 'draft',
+      submitted_at = NULL,
+      rejection_reason = NULL
+  WHERE id = p_conference_id AND moderation_status = 'pending_review';
+
+  -- Audit Log
+  INSERT INTO public.conference_moderation_logs (
+    conference_id,
+    action,
+    previous_status,
+    new_status,
+    actor_id,
+    actor_role,
+    feedback,
+    metadata
+  ) VALUES (
+    p_conference_id,
+    'withdraw',
+    'pending_review',
+    'draft',
+    p_actor_id,
+    'organizer',
+    trim(p_reason),
+    '{}'::jsonb
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'conference_id', p_conference_id,
+    'moderation_status', 'draft',
+    'title', v_conf.title
+  );
+END;
+$$;
+
+-- ============================================================================
 -- STEP 3: OWNERSHIP & GRANTS
 -- ============================================================================
--- Re-assert ownership and service-role-only execution for rpc_toggle_conference_publish
+-- Re-assert ownership and service-role-only execution for both RPCs
 ALTER FUNCTION public.rpc_toggle_conference_publish(uuid, boolean, uuid, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.rpc_toggle_conference_publish(uuid, boolean, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rpc_toggle_conference_publish(uuid, boolean, uuid, text) TO service_role;
+
+ALTER FUNCTION public.rpc_withdraw_conference_review(uuid, uuid, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.rpc_withdraw_conference_review(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_withdraw_conference_review(uuid, uuid, text) TO service_role;
 
 -- ============================================================================
 -- STEP 4: POSTCONDITION ASSERTIONS

@@ -147,10 +147,27 @@ export async function POST(req: NextRequest) {
       );
     }
     if (!memData) {
-      return NextResponse.json(
-        { error: "You must be a member of the conference organization to submit for review" },
-        { status: 403 }
-      );
+      // Fallback: allow the organization creator if their membership row is missing
+      const { data: orgData, error: orgError } = await supabaseAdmin
+        .from("organizations")
+        .select("created_by")
+        .eq("id", conf.organization_id)
+        .maybeSingle();
+      if (orgError) {
+        console.error("Organization lookup error:", orgError);
+        return NextResponse.json(
+          { error: "Failed to verify organization membership" },
+          { status: 500 }
+        );
+      }
+      const isOrgCreator =
+        orgData?.created_by != null && orgData.created_by === user.id;
+      if (!isOrgCreator) {
+        return NextResponse.json(
+          { error: "You must be a member of the conference organization to submit for review" },
+          { status: 403 }
+        );
+      }
     }
   }
 

@@ -6,7 +6,7 @@
 // ============================================================
 import { useState, useMemo } from "react";
 import Image from "next/image";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check, ExternalLink, ThumbsUp, ThumbsDown } from "lucide-react";
 import type { ChatMessage } from "@/lib/chatbot/types";
 
 // Lightweight markdown → HTML (avoids heavy deps)
@@ -35,6 +35,7 @@ function parseMarkdown(text: string): string {
 
 interface MessageBubbleProps {
   message: ChatMessage;
+  onFeedback?: (messageId: string, queryLogId: string, feedback: -1 | 1) => void;
 }
 
 function formatTime(iso: string): string {
@@ -44,7 +45,7 @@ function formatTime(iso: string): string {
   });
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
+export function MessageBubble({ message, onFeedback }: MessageBubbleProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const html = useMemo(() => (!isUser ? parseMarkdown(message.content) : ""), [message.content, isUser]);
@@ -116,8 +117,43 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           )}
         </div>
 
-        {/* Bottom row: time + copy */}
-        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+        {/* Source Citations */}
+        {!message.isStreaming && message.citations && message.citations.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {message.citations.map((cite) => {
+              const tooltip = `${cite.title} (${cite.sourceType}) — RRF: ${cite.rrfScore}, Vector: ${cite.vectorScore}, Keyword: ${cite.keywordScore}`;
+              const chipClass =
+                "inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors max-w-[200px]";
+
+              return cite.url ? (
+                <a
+                  key={`${cite.documentId}-${cite.index}`}
+                  href={cite.url}
+                  target={cite.url.startsWith("http") ? "_blank" : undefined}
+                  rel={cite.url.startsWith("http") ? "noopener noreferrer" : undefined}
+                  title={tooltip}
+                  className={`${chipClass} hover:border-primary hover:text-primary`}
+                >
+                  <span className="font-semibold text-primary">[{cite.index}]</span>
+                  <span className="truncate">{cite.title}</span>
+                  <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                </a>
+              ) : (
+                <span
+                  key={`${cite.documentId}-${cite.index}`}
+                  title={tooltip}
+                  className={chipClass}
+                >
+                  <span className="font-semibold text-primary">[{cite.index}]</span>
+                  <span className="truncate">{cite.title}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Bottom row: time + copy + feedback (always visible once complete) */}
+        <div className="flex items-center gap-2 pt-0.5">
           <span className="text-[10px] text-muted-foreground">
             {formatTime(message.createdAt)}
           </span>
@@ -133,6 +169,36 @@ export function MessageBubble({ message }: MessageBubbleProps) {
                 <><Copy className="h-3 w-3" /> Copy</>
               )}
             </button>
+          )}
+          {!message.isStreaming && message.queryLogId && onFeedback && (
+            <div className="flex items-center gap-1 ml-1">
+              <button
+                type="button"
+                onClick={() => onFeedback(message.id, message.queryLogId!, 1)}
+                className={`cursor-pointer p-0.5 rounded transition-colors ${
+                  message.feedback === 1
+                    ? "text-emerald-600"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                aria-label="Helpful response"
+                title="Helpful"
+              >
+                <ThumbsUp className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onFeedback(message.id, message.queryLogId!, -1)}
+                className={`cursor-pointer p-0.5 rounded transition-colors ${
+                  message.feedback === -1
+                    ? "text-destructive"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                aria-label="Unhelpful response"
+                title="Not helpful"
+              >
+                <ThumbsDown className="h-3 w-3" />
+              </button>
+            </div>
           )}
         </div>
       </div>

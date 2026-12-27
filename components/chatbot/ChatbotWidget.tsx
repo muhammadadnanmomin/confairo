@@ -28,6 +28,7 @@ export function ChatbotWidget({ initialRole }: ChatbotWidgetProps) {
     toggleChat,
     sendMessage,
     stopStreaming,
+    submitFeedback,
     clearHistory,
     setUserRole,
     resetUnread,
@@ -69,6 +70,7 @@ export function ChatbotWidget({ initialRole }: ChatbotWidgetProps) {
         }}
         onSendMessage={sendMessage}
         onStopStreaming={stopStreaming}
+        onFeedback={submitFeedback}
         onClearHistory={() => {
           clearHistory();
         }}

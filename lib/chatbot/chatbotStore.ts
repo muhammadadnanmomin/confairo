@@ -3,7 +3,7 @@
 // ============================================================
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { ChatMessage, ChatbotSettings, UserRole } from "./types";
+import type { ChatMessage, ChatbotSettings, Citation, UserRole } from "./types";
 
 interface ChatbotState {
   // UI state
@@ -33,6 +33,11 @@ interface ChatbotState {
   setMessages: (messages: ChatMessage[]) => void;
   addMessage: (message: ChatMessage) => void;
   updateLastMessage: (content: string, done?: boolean) => void;
+  updateLastMessageMeta: (meta: {
+    citations?: Citation[];
+    queryLogId?: string | null;
+  }) => void;
+  setMessageFeedback: (messageId: string, feedback: -1 | 1) => void;
   setIsStreaming: (streaming: boolean) => void;
   setUserRole: (role: UserRole) => void;
   setSettings: (settings: ChatbotSettings) => void;
@@ -113,6 +118,29 @@ export const useChatbotStore = create<ChatbotState>()(
           }
           return { messages: msgs };
         }),
+
+      updateLastMessageMeta: (meta) =>
+        set((state) => {
+          const msgs = [...state.messages];
+          const last = msgs[msgs.length - 1];
+          if (last && last.role === "assistant") {
+            msgs[msgs.length - 1] = {
+              ...last,
+              ...(meta.citations ? { citations: meta.citations } : {}),
+              ...(meta.queryLogId !== undefined
+                ? { queryLogId: meta.queryLogId }
+                : {}),
+            };
+          }
+          return { messages: msgs };
+        }),
+
+      setMessageFeedback: (messageId, feedback) =>
+        set((state) => ({
+          messages: state.messages.map((m) =>
+            m.id === messageId ? { ...m, feedback } : m
+          ),
+        })),
 
       setIsStreaming: (streaming) => set({ isStreaming: streaming }),
 

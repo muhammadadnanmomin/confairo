@@ -27,6 +27,7 @@ interface ChatbotWindowProps {
   onMinimize: () => void;
   onSendMessage: (msg: string) => void;
   onStopStreaming: () => void;
+  onFeedback?: (messageId: string, queryLogId: string, feedback: -1 | 1) => void;
   onClearHistory: () => void;
 }
 
@@ -39,6 +40,7 @@ export function ChatbotWindow({
   onMinimize,
   onSendMessage,
   onStopStreaming,
+  onFeedback,
   onClearHistory,
 }: ChatbotWindowProps) {
   const [inputValue, setInputValue] = useState("");
@@ -238,7 +240,11 @@ export function ChatbotWindow({
         )}
 
         {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} />
+          <MessageBubble
+            key={message.id}
+            message={message}
+            onFeedback={onFeedback}
+          />
         ))}
 
         {/* Typing indicator — only when streaming AND last message isn't streaming yet */}

@@ -93,17 +93,25 @@ export function formatContextWithCitations(chunks: RetrievedChunk[]): {
   contextText: string;
   citations: Citation[];
 } {
-  const citations: Citation[] = chunks.map((chunk, idx) => ({
-    index: idx + 1,
-    documentId: chunk.id,
-    title: chunk.metadata?.title || "Confairo Knowledge Base",
-    sourceType: chunk.source_type || chunk.metadata?.type || "faq",
-    url: chunk.metadata?.url || null,
-    conferenceId: chunk.conference_id,
-    vectorScore: Number((chunk.vector_score ?? 0).toFixed(4)),
-    keywordScore: Number((chunk.keyword_score ?? 0).toFixed(4)),
-    rrfScore: Number((chunk.rrf_score ?? 0).toFixed(4)),
-  }));
+  const citations: Citation[] = chunks.map((chunk, idx) => {
+    const rawUrl = chunk.metadata?.url || chunk.metadata?.source || null;
+    const url =
+      rawUrl && (rawUrl.startsWith("http://") || rawUrl.startsWith("https://") || rawUrl.startsWith("/"))
+        ? rawUrl
+        : null;
+
+    return {
+      index: idx + 1,
+      documentId: chunk.id,
+      title: chunk.metadata?.title || "Confairo Knowledge Base",
+      sourceType: chunk.source_type || chunk.metadata?.type || "faq",
+      url,
+      conferenceId: chunk.conference_id,
+      vectorScore: Number((chunk.vector_score ?? 0).toFixed(4)),
+      keywordScore: Number((chunk.keyword_score ?? 0).toFixed(4)),
+      rrfScore: Number((chunk.rrf_score ?? 0).toFixed(4)),
+    };
+  });
 
   const contextText = chunks
     .map((chunk, idx) => {
@@ -261,9 +269,9 @@ export async function logChatbotQuery(entry: {
   generationLatencyMs: number;
   totalLatencyMs: number;
   model: string;
-}): Promise<void> {
+}): Promise<string | null> {
   try {
-    await supabaseServer.from("chatbot_query_logs").insert({
+    const payload = {
       session_id: entry.sessionId,
       user_id: entry.userId,
       user_role: entry.userRole,
@@ -284,8 +292,30 @@ export async function logChatbotQuery(entry: {
       generation_latency_ms: entry.generationLatencyMs,
       total_latency_ms: entry.totalLatencyMs,
       model: entry.model,
-    });
+    };
+
+    let { data, error } = await supabaseServer
+      .from("chatbot_query_logs")
+      .insert(payload)
+      .select("id")
+      .single();
+
+    // Retry without session_id if stale FK caused 23503
+    if (error?.code === "23503" && payload.session_id) {
+      ({ data, error } = await supabaseServer
+        .from("chatbot_query_logs")
+        .insert({ ...payload, session_id: null })
+        .select("id")
+        .single());
+    }
+
+    if (error) {
+      console.warn("[chatbot/rag] Failed to log query (non-fatal):", error.message);
+      return null;
+    }
+    return (data?.id as string) ?? null;
   } catch (err) {
     console.warn("[chatbot/rag] Failed to log query (non-fatal):", err);
+    return null;
   }
 }

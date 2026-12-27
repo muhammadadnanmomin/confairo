@@ -13,6 +13,9 @@ export interface ChatMessage {
   content: string;
   createdAt: string;
   isStreaming?: boolean; // ephemeral — only on client during stream
+  citations?: Citation[];
+  queryLogId?: string | null;
+  feedback?: -1 | 1 | null;
 }
 
 export interface ChatSession {
@@ -70,9 +73,10 @@ export interface ChatRequest {
 }
 
 export interface ChatStreamEvent {
-  type: "token" | "citations" | "done" | "error";
+  type: "token" | "citations" | "meta" | "done" | "error";
   content?: string;
   citations?: Citation[];
+  queryLogId?: string | null;
   error?: string;
 }
 

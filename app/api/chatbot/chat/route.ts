@@ -162,13 +162,28 @@ export async function POST(req: NextRequest) {
       // Guest
     }
 
-    // ── Ensure session exists ─────────────────────────────────
-    let activeSessionId = sessionId;
+    // ── Ensure session exists in this database ────────────────
+    let activeSessionId: string | null =
+      typeof sessionId === "string" && UUID_REGEX.test(sessionId)
+        ? sessionId
+        : null;
+
+    if (activeSessionId) {
+      const { data: existingSession } = await supabaseServer
+        .from("chatbot_sessions")
+        .select("id")
+        .eq("id", activeSessionId)
+        .maybeSingle();
+      if (!existingSession) {
+        activeSessionId = null;
+      }
+    }
+
     if (!activeSessionId) {
       const { data: session } = await supabaseServer
         .from("chatbot_sessions")
         .insert({ user_id: userId, user_role: userRole })
-        .select()
+        .select("id")
         .single();
       activeSessionId = session?.id ?? null;
     }
@@ -299,7 +314,7 @@ export async function POST(req: NextRequest) {
       model: modelName,
       config: {
         systemInstruction: buildSystemPrompt(userRole, ragContext),
-        maxOutputTokens: 600,
+        maxOutputTokens: 1024,
         temperature: 0.3, // Lower temp for factual, citation-grounded answers
       },
       history: geminiHistory,
@@ -358,7 +373,7 @@ export async function POST(req: NextRequest) {
             })();
           }
 
-          void logChatbotQuery({
+          const queryLogId = await logChatbotQuery({
             sessionId: activeSessionId,
             userId,
             userRole,
@@ -373,6 +388,14 @@ export async function POST(req: NextRequest) {
             totalLatencyMs: Date.now() - requestStart,
             model: modelName,
           });
+
+          if (queryLogId) {
+            const metaPayload = JSON.stringify({
+              type: "meta",
+              queryLogId,
+            });
+            controller.enqueue(encoder.encode(`data: ${metaPayload}\n\n`));
+          }
 
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();

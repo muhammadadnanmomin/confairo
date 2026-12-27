@@ -113,6 +113,8 @@ supabase/
    - `20261020_phase2_fee_and_coorganizer_hotfix.sql`
    - `20261021_phase2_moderation_invariants.sql`
    - `20261025_null_owner_authorization_fix.sql`
+   - `20260428_chatbot.sql` *(base pgvector chatbot tables)*
+   - `20261227_hybrid_rag_chatbot.sql` *(hybrid FTS + RRF search RPC and query logs)*
 
 4. **Start the dev server**
 
@@ -135,6 +137,27 @@ npm run build        # Production build
 npm run start        # Start production server
 npm run lint         # Run ESLint
 ```
+
+## Hybrid RAG Assistant & Benchmarks
+
+The platform chatbot uses **Hybrid Search** in PostgreSQL (`pgvector` cosine similarity + `tsvector` full-text search merged with Reciprocal Rank Fusion, `k = 60`), role/conference pre-filtering, inline source citations rendered as clickable chips, and a thumbs-up/down feedback loop logged to `chatbot_query_logs`.
+
+Reproducible eval suite: `evals/chatbot/golden_dataset.json` (32 cases: 28 answerable across acronyms, locations, topics, semantic paraphrases, FAQs, and role guides + 4 unanswerable hallucination traps) run via `npx tsx scripts/eval-rag.ts --with-llm`.
+
+Latest run against staging (`26` indexed documents, `gemini-embedding-001` at `768` dims — fixed from a silent `3072`→`768` dimension mismatch):
+
+| Strategy | Hit@1 | Hit@3 | Hit@5 | MRR | Avg Latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense-Only (`pgvector`) | 100.0% | 100.0% | 100.0% | 1.000 | 294 ms |
+| Hybrid RRF (`pgvector` + FTS) | 100.0% | 100.0% | 100.0% | 1.000 | 258 ms |
+
+| Generation & Hallucination Guard (Hybrid RRF + Gemini) | Score |
+| --- | ---: |
+| Inline Citation Rate | 96.4% (27/28) |
+| Expected Fact Recall *(strict substring match)* | 74.1% |
+| Abstention Accuracy *(unanswerable traps)* | 100.0% (4/4) |
+
+*Honest note: on a small 26-doc staging corpus both Dense and Hybrid hit 100% Hit@1; the hybrid setup matters more as live conference chunks grow. Strict substring matching also under-counts date format variants (e.g. `2026-02-01` vs `February 1, 2026`). Full output: [latest_report.md](evals/chatbot/latest_report.md).*
 
 ## Security Tests
 

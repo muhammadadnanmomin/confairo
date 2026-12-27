@@ -142,7 +142,9 @@ npm run lint         # Run ESLint
 
 The platform chatbot uses **Hybrid Search** in PostgreSQL (`pgvector` cosine similarity + `tsvector` full-text search merged with Reciprocal Rank Fusion, `k = 60`), role/conference pre-filtering, inline source citations rendered as clickable chips, and a thumbs-up/down feedback loop logged to `chatbot_query_logs`.
 
-Reproducible eval suite: `evals/chatbot/golden_dataset.json` (32 cases: 28 answerable across acronyms, locations, topics, semantic paraphrases, FAQs, and role guides + 4 unanswerable hallucination traps) run via `npx tsx scripts/eval-rag.ts --with-llm`.
+### Staging Eval Harness (32 Cases)
+
+Reproducible eval suite: `evals/chatbot/golden_dataset.json` (28 answerable across acronyms, locations, topics, semantic paraphrases, FAQs, and role guides + 4 unanswerable hallucination traps) run via `npx tsx scripts/eval-rag.ts --with-llm`.
 
 Latest run against staging (`26` indexed documents, `gemini-embedding-001` at `768` dims — fixed from a silent `3072`→`768` dimension mismatch):
 
@@ -158,6 +160,16 @@ Latest run against staging (`26` indexed documents, `gemini-embedding-001` at `7
 | Abstention Accuracy *(unanswerable traps)* | 100.0% (4/4) |
 
 *Honest note: on a small 26-doc staging corpus both Dense and Hybrid hit 100% Hit@1; the hybrid setup matters more as live conference chunks grow. Strict substring matching also under-counts date format variants (e.g. `2026-02-01` vs `February 1, 2026`). Full output: [latest_report.md](evals/chatbot/latest_report.md).*
+
+### Production Smoke Test (`confairo.com`)
+
+Verified live against production (`25/25` documents ingested, `0` errors) — intentionally kept as a lightweight smoke test rather than running the full 32-case eval against prod logs:
+
+| Query | Mode | Citations Used | Abstained | Retrieval Latency | Generation Latency |
+| --- | --- | --- | --- | ---: | ---: |
+| `Show me upcoming conferences in AI and machine learning` | `hybrid_rrf` | `[1,2,3,4,5]` | `false` | 394 ms | 1,486 ms |
+| `What is the ICML 2026 submission deadline?` | `hybrid_rrf` | `[1]` | `false` | 391 ms | 1,943 ms |
+| `What is the Wi-Fi password for ICML 2026?` | `hybrid_rrf` | `[]` | `true` | 834 ms | 4,054 ms |
 
 ## Security Tests
 

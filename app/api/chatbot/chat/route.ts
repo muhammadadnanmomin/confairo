@@ -1,20 +1,21 @@
 // ============================================================
 // Confairo Chatbot — /api/chatbot/chat
-// POST: SSE streaming chat with RAG + role-aware context
-// Powered by Google Gemini (gemini-2.5-flash) — free tier
+// POST: SSE streaming chat with Hybrid RAG (vector + FTS RRF),
+// inline source citations, abstention guard, and query logging.
 // ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
-import { supabaseServer } from "@/lib/supabase/server";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { supabaseServer, createServerSupabaseClient } from "@/lib/supabase/server";
+import { getValidGeminiKey } from "@/lib/chatbot/embeddings";
+import {
+  extractUsedCitationIndices,
+  logChatbotQuery,
+  retrieveHybridContext,
+} from "@/lib/chatbot/rag";
+import type { Citation, UserRole } from "@/lib/chatbot/types";
 
-// ── Key Validation ────────────────────────────────────────────
-// Rejects placeholder values so fallback triggers correctly
-function getValidGeminiKey(): string | null {
-  const key = process.env.GEMINI_API_KEY ?? "";
-  if (!key || key === "your-gemini-api-key-here" || key.length < 20) return null;
-  return key;
-}
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ── Rate Limiter (in-memory, per-IP) ─────────────────────────
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
@@ -41,8 +42,8 @@ function sanitize(input: string): string {
     .slice(0, 2000);
 }
 
-// ── System Prompt Builder ─────────────────────────────────────
-function buildSystemPrompt(userRole: string, ragContext: string): string {
+// ── Citation-Grounded System Prompt ───────────────────────────
+function buildSystemPrompt(userRole: UserRole, ragContext: string): string {
   const roleContext =
     ({
       organizer:
@@ -57,30 +58,33 @@ function buildSystemPrompt(userRole: string, ragContext: string): string {
         "The user is not logged in. Provide general guidance about Confairo and encourage them to sign up for personalized features.",
     } as Record<string, string>)[userRole] ?? "The user is a guest visitor.";
 
+  const groundingBlock = ragContext
+    ? `\n## Retrieved Knowledge Base Sources\nUse these numbered sources as your ONLY source of truth for specific conferences, dates, fees, and policies:\n\n${ragContext}\n`
+    : `\n## Retrieved Knowledge Base Sources\nNo relevant documents were retrieved for this query.\n`;
+
   return `You are Confairo AI, an intelligent assistant for Confairo — an academic conference management platform.
 
 Your role: ${roleContext}
+${groundingBlock}
+## Grounding & Citation Rules
+1. Whenever you state a fact, deadline, fee, or instruction from the sources above, cite it inline using square brackets, e.g. [1] or [1][2].
+2. ONLY cite source numbers that actually appear in the Retrieved Knowledge Base Sources section above.
+3. NEVER invent or guess conference names, deadlines, fees, URLs, or policies.
+4. If the retrieved sources do not contain enough information to answer a specific factual question (e.g., an exact deadline or fee not listed), explicitly say: "I don't have verified information on that in my knowledge base" and direct the user to the relevant Confairo dashboard page or the conference page.
+5. For navigation, refer to specific Dashboard sections: Dashboard → Participant, Dashboard → Organizer, Dashboard → Reviewer, or Dashboard → Billing.
+6. Keep responses concise (under 350 words), clear, and formatted with Markdown.
+7. End with a helpful follow-up question or next step when appropriate.`;
+}
 
-Platform capabilities you know about:
-- Conference discovery and browsing
-- Paper submission (PDF upload, co-author management)
-- Peer review workflow (double-blind)
-- Registration and payment (Razorpay)
-- Certificate generation
-- Schedule management
-- Proceedings export
-
-${ragContext ? `\n## Relevant Knowledge Base Context\n${ragContext}\n` : ""}
-
-## Guidelines
-1. Be concise, helpful, and professional. Use academic tone but keep it friendly.
-2. Use Markdown formatting (bold, lists) when helpful for clarity.
-3. When discussing deadlines, always mention the exact date if you know it.
-4. If you don't know something specific, say so and guide the user to the right section of the platform.
-5. For navigation, refer to specific Dashboard sections: Dashboard → Participant, Dashboard → Organizer, etc.
-6. Never hallucinate conference data. Only mention conferences from the provided context.
-7. Keep responses under 400 words unless the user asks for detailed information.
-8. Always end with a helpful follow-up question or suggestion when appropriate.`;
+// ── Abstention Detector (for observability) ───────────────────
+function didAbstain(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes("don't have verified information") ||
+    lower.includes("do not have verified information") ||
+    lower.includes("don't have that information") ||
+    lower.includes("not in my knowledge base")
+  );
 }
 
 // ── Rule-based Fallback (when no Gemini key) ──────────────────
@@ -102,16 +106,15 @@ function getFallbackResponse(message: string): string {
     return "**Registration & Payment:**\n\nRegistration fees are set by the conference organizer. To register:\n1. Go to **Dashboard → Billing**\n2. Select your conference\n3. Pay via Razorpay (cards, UPI, net banking)\n\nYou can download your invoice from the Billing section. Need help with a specific payment?";
   }
   if (lower.includes("hello") || lower.includes("hi") || lower.includes("hey")) {
-    return "Hello! 👋 I'm **Confairo AI**, your conference management assistant.\n\nI can help you with:\n- 📄 Paper submission guidance\n- 🗓️ Conference discovery & deadlines\n- 🔍 Submission status tracking\n- ❓ Platform FAQs\n- 🧭 Navigation help\n\nWhat would you like to know?";
+    return "Hello! I'm **Confairo AI**, your conference management assistant.\n\nI can help you with:\n- Paper submission guidance\n- Conference discovery & deadlines\n- Submission status tracking\n- Platform FAQs & navigation\n\nWhat would you like to know?";
   }
-  return "I'm here to help with Confairo — the academic conference management platform. I can assist with **paper submissions**, **conference discovery**, **deadlines**, **review processes**, and **platform navigation**.\n\nCould you be more specific about what you need help with? Or try one of the quick actions below.";
+  return "I'm here to help with Confairo — the academic conference management platform. I can assist with **paper submissions**, **conference discovery**, **deadlines**, **review processes**, and **platform navigation**.\n\nCould you be more specific about what you need help with?";
 }
-
-// ── Safety settings removed — handled by default in @google/genai SDK ──
 
 // ── Main POST Handler ─────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  // Rate limiting
+  const requestStart = Date.now();
+
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0] ??
     req.headers.get("x-real-ip") ??
@@ -127,6 +130,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const rawMessage: string = body.message ?? "";
     const sessionId: string | null = body.sessionId ?? null;
+    const conferenceId: string | null =
+      typeof body.conferenceId === "string" && UUID_REGEX.test(body.conferenceId)
+        ? body.conferenceId
+        : null;
 
     const message = sanitize(rawMessage);
     if (!message) {
@@ -135,11 +142,13 @@ export async function POST(req: NextRequest) {
 
     // ── Get user context ──────────────────────────────────────
     let userId: string | null = null;
-    let userRole = "guest";
+    let userRole: UserRole = "guest";
 
     try {
       const supabase = await createServerSupabaseClient();
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (user) {
         userId = user.id;
         const { data: profile } = await supabase
@@ -147,7 +156,7 @@ export async function POST(req: NextRequest) {
           .select("role")
           .eq("id", user.id)
           .single();
-        if (profile?.role) userRole = profile.role;
+        if (profile?.role) userRole = profile.role as UserRole;
       }
     } catch {
       // Guest
@@ -187,37 +196,34 @@ export async function POST(req: NextRequest) {
           role: "user",
           content: message,
         });
-      } catch { /* DB not ready yet — continue without persistence */ }
+      } catch {
+        // Non-fatal
+      }
     }
 
     const geminiKey = getValidGeminiKey();
 
-    // ── RAG: Semantic search (only with valid key) ────────────
+    // ── Hybrid RAG Retrieval (dense + keyword FTS via RRF) ────
     let ragContext = "";
+    let citations: Citation[] = [];
+    let retrievalMode: "hybrid_rrf" | "dense_only" | "fallback" = "fallback";
+    let retrievalLatencyMs = 0;
+
     if (geminiKey) {
       try {
-        const genAI = new GoogleGenAI({ apiKey: geminiKey });
-        const embResult = await genAI.models.embedContent({
-          model: "gemini-embedding-001",
-          contents: message.slice(0, 8000),
+        const ragResult = await retrieveHybridContext({
+          query: message,
+          userRole,
+          conferenceId,
+          matchCount: 5,
+          minVectorSim: 0.3,
         });
-        const queryEmbedding = embResult.embeddings?.[0]?.values;
-
-        if (queryEmbedding) {
-          const { data: docs } = await supabaseServer.rpc("match_chatbot_documents", {
-            query_embedding: queryEmbedding,
-            match_threshold: 0.45,
-            match_count: 4,
-          });
-
-          if (docs?.length) {
-            ragContext = docs
-              .map((d: { content: string }) => d.content)
-              .join("\n\n---\n\n");
-          }
-        }
+        ragContext = ragResult.contextText;
+        citations = ragResult.citations;
+        retrievalMode = ragResult.retrievalMode;
+        retrievalLatencyMs = ragResult.latencyMs;
       } catch (ragErr) {
-        console.warn("RAG search failed, continuing without context:", ragErr);
+        console.warn("Hybrid RAG search failed, continuing without context:", ragErr);
       }
     }
 
@@ -225,7 +231,6 @@ export async function POST(req: NextRequest) {
     if (!geminiKey) {
       const fallback = getFallbackResponse(message);
 
-      // Save async — don't block
       if (activeSessionId) {
         void (async () => {
           try {
@@ -234,9 +239,27 @@ export async function POST(req: NextRequest) {
               role: "assistant",
               content: fallback,
             });
-          } catch { /* non-fatal */ }
+          } catch {
+            // Non-fatal
+          }
         })();
       }
+
+      void logChatbotQuery({
+        sessionId: activeSessionId,
+        userId,
+        userRole,
+        conferenceId,
+        query: message,
+        retrievalMode: "fallback",
+        citations: [],
+        citationsUsed: [],
+        abstained: false,
+        retrievalLatencyMs: 0,
+        generationLatencyMs: 0,
+        totalLatencyMs: Date.now() - requestStart,
+        model: "rule-fallback",
+      });
 
       const encoder = new TextEncoder();
       const stream = new ReadableStream({
@@ -261,7 +284,8 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // ── Gemini streaming ──────────────────────────────────────
+    // ── Gemini streaming with grounded citations ──────────────
+    const modelName = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
     const genAI = new GoogleGenAI({ apiKey: geminiKey });
 
     const geminiHistory = conversationHistory
@@ -272,21 +296,19 @@ export async function POST(req: NextRequest) {
       }));
 
     const chat = genAI.chats.create({
-      model: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
+      model: modelName,
       config: {
         systemInstruction: buildSystemPrompt(userRole, ragContext),
         maxOutputTokens: 600,
-        temperature: 0.7,
+        temperature: 0.3, // Lower temp for factual, citation-grounded answers
       },
       history: geminiHistory,
     });
 
     const encoder = new TextEncoder();
     let fullResponse = "";
+    const genStart = Date.now();
 
-    // sendMessageStream is called INSIDE the ReadableStream so any
-    // Gemini API errors are caught by the stream's try/catch
-    // and sent as SSE error events — never a 500.
     const stream = new ReadableStream({
       async start(controller) {
         try {
@@ -303,7 +325,25 @@ export async function POST(req: NextRequest) {
             }
           }
 
-          // Save to DB non-fatally
+          const generationLatencyMs = Date.now() - genStart;
+          const citationsUsed = extractUsedCitationIndices(
+            fullResponse,
+            citations.length
+          );
+          const referencedCitations = citations.filter((c) =>
+            citationsUsed.includes(c.index)
+          );
+
+          // Emit structured citations metadata before [DONE]
+          if (referencedCitations.length > 0) {
+            const citePayload = JSON.stringify({
+              type: "citations",
+              citations: referencedCitations,
+            });
+            controller.enqueue(encoder.encode(`data: ${citePayload}\n\n`));
+          }
+
+          // Save assistant message & query log non-fatally
           if (activeSessionId && fullResponse) {
             void (async () => {
               try {
@@ -312,15 +352,32 @@ export async function POST(req: NextRequest) {
                   role: "assistant",
                   content: fullResponse,
                 });
-              } catch { /* non-fatal */ }
+              } catch {
+                // Non-fatal
+              }
             })();
           }
+
+          void logChatbotQuery({
+            sessionId: activeSessionId,
+            userId,
+            userRole,
+            conferenceId,
+            query: message,
+            retrievalMode,
+            citations,
+            citationsUsed,
+            abstained: didAbstain(fullResponse),
+            retrievalLatencyMs,
+            generationLatencyMs,
+            totalLatencyMs: Date.now() - requestStart,
+            model: modelName,
+          });
 
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
         } catch (err) {
           console.error("Gemini stream error:", err);
-          // Fall back to rule-based if Gemini fails mid-stream
           const fallback = fullResponse || getFallbackResponse(message);
           if (!fullResponse) {
             const data = JSON.stringify({ type: "token", content: fallback });

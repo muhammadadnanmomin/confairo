@@ -1,20 +1,26 @@
 // ============================================================
 // Confairo Chatbot — /api/chatbot/seed-knowledge
-// POST: Admin — seed RAG knowledge base with Gemini embeddings
-// Uses: text-embedding-004 → 768-dim vectors
+// POST: Admin — ingest RAG knowledge base with 768-dim Gemini embeddings
+// Supports live published/approved conferences + FAQ/guides + custom docs.
 // ============================================================
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
-import { supabaseServer } from "@/lib/supabase/server";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { supabaseServer, createServerSupabaseClient } from "@/lib/supabase/server";
 import { buildKnowledgeDocuments } from "@/lib/chatbot/mockData";
+import { generateEmbedding, getValidGeminiKey } from "@/lib/chatbot/embeddings";
+import { DEFAULT_ALLOWED_ROLES } from "@/lib/chatbot/rag";
+import {
+  buildLiveConferenceDocuments,
+  type KnowledgeDocInput,
+} from "@/lib/chatbot/ingestConferences";
 
 // ── POST /api/chatbot/seed-knowledge ─────────────────────────
 export async function POST(req: NextRequest) {
   try {
     // Verify admin
     const supabase = await createServerSupabaseClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -29,56 +35,135 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    if (!process.env.GEMINI_API_KEY) {
+    const geminiKey = getValidGeminiKey();
+    if (!geminiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY not configured — cannot generate embeddings" },
         { status: 503 }
       );
     }
 
-    // Allow custom documents or use defaults
-    let documents: ReturnType<typeof buildKnowledgeDocuments>;
+    let body: {
+      documents?: Array<{
+        content: string;
+        metadata: KnowledgeDocInput["metadata"];
+        sourceId?: string;
+        conferenceId?: string | null;
+        allowedRoles?: KnowledgeDocInput["allowedRoles"];
+      }>;
+      includeLiveConferences?: boolean;
+      includeMock?: boolean;
+      replaceExisting?: boolean;
+    } = {};
+
     try {
-      const body = await req.json();
-      documents = body.documents?.length ? body.documents : buildKnowledgeDocuments();
+      body = (await req.json()) ?? {};
     } catch {
-      documents = buildKnowledgeDocuments();
+      body = {};
     }
 
-    const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const includeLiveConferences = body.includeLiveConferences ?? true;
+    const includeMock = body.includeMock ?? true;
+    const replaceExisting = body.replaceExisting ?? false;
 
-    // Gemini embedding API is per-document (no batch endpoint like OpenAI)
-    // Process one at a time with a small delay to avoid rate limits
+    const docsToIngest: KnowledgeDocInput[] = [];
+
+    if (body.documents?.length) {
+      body.documents.forEach((doc, idx) => {
+        const type = doc.metadata?.type ?? "faq";
+        docsToIngest.push({
+          content: doc.content,
+          sourceType: type,
+          sourceId: doc.sourceId ?? `custom:${idx}:${doc.metadata?.title ?? "doc"}`,
+          conferenceId: doc.conferenceId ?? null,
+          allowedRoles: doc.allowedRoles ?? DEFAULT_ALLOWED_ROLES,
+          metadata: {
+            type,
+            title: doc.metadata?.title ?? "Custom Document",
+            source: doc.metadata?.source ?? "custom",
+            url: doc.metadata?.url,
+            tags: doc.metadata?.tags,
+          },
+        });
+      });
+    } else {
+      if (includeLiveConferences) {
+        const liveDocs = await buildLiveConferenceDocuments();
+        docsToIngest.push(...liveDocs);
+      }
+
+      if (includeMock) {
+        const mockDocs = buildKnowledgeDocuments();
+        mockDocs.forEach((doc, idx) => {
+          const type = doc.metadata?.type ?? "faq";
+          docsToIngest.push({
+            content: doc.content,
+            sourceType: type,
+            sourceId: `mock:${type}:${idx}`,
+            conferenceId: null,
+            allowedRoles: DEFAULT_ALLOWED_ROLES,
+            metadata: {
+              type,
+              title: doc.metadata?.title ?? "Confairo Guide",
+              source: doc.metadata?.source ?? "platform_docs",
+              tags: doc.metadata?.tags,
+            },
+          });
+        });
+      }
+    }
+
+    if (replaceExisting) {
+      await supabaseServer
+        .from("chatbot_documents")
+        .delete()
+        .neq("id", "00000000-0000-0000-0000-000000000000");
+    }
+
     let inserted = 0;
     let failed = 0;
+    const errors: Array<{ title: string; error: string }> = [];
 
-    for (const doc of documents) {
+    for (const doc of docsToIngest) {
       try {
-        const text = doc.content.replace(/\n/g, " ").slice(0, 8000);
-        const embResult = await genAI.models.embedContent({
-          model: "gemini-embedding-001",
-          contents: text,
-        });
-        const embedding = embResult.embeddings?.[0]?.values;
+        const embedding = await generateEmbedding(
+          `${doc.metadata.title}\n${doc.content}`,
+          "RETRIEVAL_DOCUMENT",
+          geminiKey
+        );
+
+        // Remove previous version of same source_id so re-seeding is idempotent
+        if (!replaceExisting && doc.sourceId) {
+          await supabaseServer
+            .from("chatbot_documents")
+            .delete()
+            .eq("source_id", doc.sourceId);
+        }
 
         const { error } = await supabaseServer.from("chatbot_documents").insert({
           content: doc.content,
           embedding,
+          source_type: doc.sourceType,
+          source_id: doc.sourceId,
+          conference_id: doc.conferenceId,
+          allowed_roles: doc.allowedRoles,
           metadata: doc.metadata,
         });
 
         if (error) {
-          console.error("Insert error:", error);
           failed++;
+          errors.push({ title: doc.metadata.title, error: error.message });
         } else {
           inserted++;
         }
 
-        // Small delay to respect Gemini free-tier rate limits (1500 RPD / 15 RPM)
         await new Promise((r) => setTimeout(r, 100));
       } catch (err) {
-        console.error("Embed error for doc:", doc.metadata?.title, err);
         failed++;
+        errors.push({
+          title: doc.metadata.title,
+          error: err instanceof Error ? err.message : "Unknown error",
+        });
       }
     }
 
@@ -86,7 +171,8 @@ export async function POST(req: NextRequest) {
       success: true,
       inserted,
       failed,
-      total: documents.length,
+      total: docsToIngest.length,
+      errors: errors.slice(0, 10),
     });
   } catch (err: unknown) {
     console.error("[seed-knowledge]", err);
@@ -101,7 +187,9 @@ export async function POST(req: NextRequest) {
 export async function DELETE() {
   try {
     const supabase = await createServerSupabaseClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const { data: profile } = await supabase

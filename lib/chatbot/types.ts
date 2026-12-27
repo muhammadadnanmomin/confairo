@@ -30,6 +30,18 @@ export interface ChatbotSettings {
   primaryColor: string;
 }
 
+export interface Citation {
+  index: number;
+  documentId: string;
+  title: string;
+  sourceType: string;
+  url: string | null;
+  conferenceId: string | null;
+  vectorScore: number;
+  keywordScore: number;
+  rrfScore: number;
+}
+
 export interface ChatDocument {
   id: string;
   content: string;
@@ -37,6 +49,7 @@ export interface ChatDocument {
     type: "faq" | "conference" | "guide" | "deadline";
     title?: string;
     source?: string;
+    url?: string;
     tags?: string[];
   };
   similarity?: number;
@@ -53,11 +66,13 @@ export interface QuickAction {
 export interface ChatRequest {
   message: string;
   sessionId: string | null;
+  conferenceId?: string | null;
 }
 
 export interface ChatStreamEvent {
-  type: "token" | "done" | "error";
+  type: "token" | "citations" | "done" | "error";
   content?: string;
+  citations?: Citation[];
   error?: string;
 }
 

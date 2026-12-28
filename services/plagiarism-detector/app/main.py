@@ -33,6 +33,20 @@ app = FastAPI(
 _embedder = EmbeddingService()
 
 
+@app.get("/")
+def root() -> dict[str, object]:
+    return {
+        "service": "confairo-plagiarism-detector",
+        "status": "ok",
+        "embedding_backend": _embedder.backend,
+        "endpoints": {
+            "health": "/health",
+            "check": "POST /v1/check",
+            "docs": "/docs",
+        },
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {

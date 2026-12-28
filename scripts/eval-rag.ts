@@ -39,6 +39,18 @@ const WITH_LLM = process.argv.includes("--with-llm");
 const TOP_K = 5;
 const EMBED_DIM = 768;
 
+// Loud fail-fast staging gates (separate thresholds for answerable vs trap cases)
+const MIN_HYBRID_HIT1 = 0.9;
+const MIN_CITATION_RATE = 0.85;
+const MIN_TRAP_ABSTENTION_RATE = 1.0;
+
+interface GateResult {
+  name: string;
+  threshold: string;
+  actual: string;
+  passed: boolean;
+}
+
 if (!SUPABASE_URL || !SUPABASE_KEY || !GEMINI_KEY) {
   console.error(
     "Missing env vars. Ensure NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and GEMINI_API_KEY are set in .env.local."
@@ -266,6 +278,10 @@ async function main() {
   const byCategory: Record<string, { denseHit1: number; hybridHit1: number; count: number }> = {};
 
   const hybridDocsById = new Map<string, SearchDoc[]>();
+  let emptyHybridCount = 0;
+  let top1Flips = 0;
+  let hybridWins = 0;
+  let hybridLosses = 0;
 
   for (const c of answerable) {
     const embedding = await embedQuery(c.query);
@@ -273,6 +289,10 @@ async function main() {
     const hybrid = await runHybrid(c.query, embedding);
 
     hybridDocsById.set(c.id, hybrid.docs);
+    if (hybrid.docs.length === 0) emptyHybridCount++;
+
+    const denseTop1Id = dense.docs[0]?.id ?? null;
+    const hybridTop1Id = hybrid.docs[0]?.id ?? null;
 
     const expected = c.expected_title_contains!;
     const denseIdx = dense.docs.findIndex((d) => docMatches(d, expected));
@@ -280,6 +300,12 @@ async function main() {
 
     const denseRank = denseIdx >= 0 ? denseIdx + 1 : null;
     const hybridRank = hybridIdx >= 0 ? hybridIdx + 1 : null;
+
+    if (denseTop1Id !== hybridTop1Id) {
+      top1Flips++;
+      if (hybridRank === 1 && denseRank !== 1) hybridWins++;
+      else if (denseRank === 1 && hybridRank !== 1) hybridLosses++;
+    }
 
     denseResults.push({
       evalCase: c,
@@ -311,12 +337,14 @@ async function main() {
 
   const denseSummary = summarize("Dense-Only (pgvector)", denseResults);
   const hybridSummary = summarize("Hybrid RRF (pgvector + FTS)", hybridResults);
+  const flipRate = answerable.length ? top1Flips / answerable.length : 0;
 
   // Optional LLM evaluation (citation rate, fact recall, abstention)
   let llmStats: {
     evaluated: number;
     citationRate: number;
     factRecall: number;
+    answerableAbstentions: number;
     abstentionTotal: number;
     abstentionCorrect: number;
   } | null = null;
@@ -326,12 +354,15 @@ async function main() {
     let citedCount = 0;
     let factHitSum = 0;
     let factTotal = 0;
+    let answerableAbstentions = 0;
 
     for (const c of answerable) {
       const docs = hybridDocsById.get(c.id) ?? [];
       const answer = await generateGroundedAnswer(c.query, docs);
       const hasCitation = /\[\d+\]/.test(answer);
+      const abstained = didAbstain(answer);
       if (hasCitation) citedCount++;
+      if (abstained) answerableAbstentions++;
       let hits = 0;
       if (c.expected_facts.length > 0) {
         factTotal += c.expected_facts.length;
@@ -344,7 +375,7 @@ async function main() {
         }
       }
       console.log(
-        `[${c.id}] cited=${hasCitation ? "YES" : "NO "} facts=${hits}/${c.expected_facts.length}`
+        `[${c.id}] cited=${hasCitation ? "YES" : "NO "} abstain=${abstained ? "YES" : "NO "} facts=${hits}/${c.expected_facts.length}`
       );
       await sleep(LLM_DELAY_MS);
     }
@@ -364,10 +395,53 @@ async function main() {
       evaluated: answerable.length,
       citationRate: answerable.length ? citedCount / answerable.length : 0,
       factRecall: factTotal ? factHitSum / factTotal : 0,
+      answerableAbstentions,
       abstentionTotal: unanswerable.length,
       abstentionCorrect,
     };
   }
+
+  // Evaluate loud fail-fast release gates (answerable vs trap thresholds kept separate)
+  const gates: GateResult[] = [
+    {
+      name: "Empty Retrieval (answerable)",
+      threshold: "0 empty",
+      actual: `${emptyHybridCount} empty`,
+      passed: emptyHybridCount === 0,
+    },
+    {
+      name: "Hybrid RRF Hit@1 (answerable)",
+      threshold: `>= ${pct(MIN_HYBRID_HIT1)}`,
+      actual: pct(hybridSummary.hit1),
+      passed: hybridSummary.hit1 >= MIN_HYBRID_HIT1,
+    },
+  ];
+
+  if (llmStats) {
+    const trapRate = llmStats.abstentionCorrect / Math.max(llmStats.abstentionTotal, 1);
+    gates.push(
+      {
+        name: "False Abstentions (answerable)",
+        threshold: "0 abstained",
+        actual: `${llmStats.answerableAbstentions} abstained`,
+        passed: llmStats.answerableAbstentions === 0,
+      },
+      {
+        name: "Inline Citation Rate (answerable)",
+        threshold: `>= ${pct(MIN_CITATION_RATE)}`,
+        actual: pct(llmStats.citationRate),
+        passed: llmStats.citationRate >= MIN_CITATION_RATE,
+      },
+      {
+        name: "Abstention Accuracy (unanswerable traps)",
+        threshold: `>= ${pct(MIN_TRAP_ABSTENTION_RATE)}`,
+        actual: `${pct(trapRate)} (${llmStats.abstentionCorrect}/${llmStats.abstentionTotal})`,
+        passed: trapRate >= MIN_TRAP_ABSTENTION_RATE,
+      }
+    );
+  }
+
+  const allGatesPassed = gates.every((g) => g.passed);
 
   // Build Markdown report
   const reportLines: string[] = [
@@ -377,6 +451,7 @@ async function main() {
     `- **Database Host:** \`${new URL(SUPABASE_URL!).host}\``,
     `- **Embedding Model:** \`gemini-embedding-001\` (\`${EMBED_DIM}\` dims)`,
     `- **Dataset:** ${dataset.length} cases (${answerable.length} answerable, ${unanswerable.length} unanswerable)`,
+    `- **Overall Gate Status:** **${allGatesPassed ? "PASS" : "FAIL"}**`,
     "",
     "## Retrieval Benchmark (Top-5)",
     "",
@@ -384,6 +459,14 @@ async function main() {
     "| --- | ---: | ---: | ---: | ---: | ---: |",
     `| ${denseSummary.name} | ${pct(denseSummary.hit1)} | ${pct(denseSummary.hit3)} | ${pct(denseSummary.hit5)} | ${denseSummary.mrr.toFixed(3)} | ${denseSummary.avgLatencyMs.toFixed(0)} ms |`,
     `| ${hybridSummary.name} | ${pct(hybridSummary.hit1)} | ${pct(hybridSummary.hit3)} | ${pct(hybridSummary.hit5)} | ${hybridSummary.mrr.toFixed(3)} | ${hybridSummary.avgLatencyMs.toFixed(0)} ms |`,
+    "",
+    "## Top-1 Flip Analysis (Hybrid RRF vs. Dense-Only)",
+    "",
+    "| Metric | Value |",
+    "| --- | ---: |",
+    `| Top-1 Flip Rate | ${pct(flipRate)} (${top1Flips}/${answerable.length}) |`,
+    `| Hybrid Wins (fixed Dense miss) | ${hybridWins} |`,
+    `| Hybrid Losses (regressed Dense hit) | ${hybridLosses} |`,
     "",
     "## Hit@1 Breakdown by Query Category",
     "",
@@ -403,10 +486,23 @@ async function main() {
       "| Metric | Score |",
       "| --- | ---: |",
       `| Inline Citation Rate | ${pct(llmStats.citationRate)} (${Math.round(llmStats.citationRate * llmStats.evaluated)}/${llmStats.evaluated}) |`,
+      `| False Abstentions (answerable) | ${llmStats.answerableAbstentions}/${llmStats.evaluated} |`,
       `| Expected Fact Recall | ${pct(llmStats.factRecall)} |`,
       `| Abstention Accuracy (unanswerable traps) | ${pct(llmStats.abstentionCorrect / Math.max(llmStats.abstentionTotal, 1))} (${llmStats.abstentionCorrect}/${llmStats.abstentionTotal}) |`
     );
   }
+
+  reportLines.push(
+    "",
+    "## Gate Summary",
+    "",
+    "| Gate | Threshold | Actual | Status |",
+    "| --- | --- | --- | --- |",
+    ...gates.map(
+      (g) =>
+        `| ${g.name} | \`${g.threshold}\` | \`${g.actual}\` | ${g.passed ? "PASS" : "FAIL"} |`
+    )
+  );
 
   if (hybridSummary.misses.length > 0) {
     reportLines.push(
@@ -424,6 +520,13 @@ async function main() {
 
   console.log("\n" + reportLines.join("\n"));
   console.log(`\nSaved report to ${reportPath}`);
+
+  if (!allGatesPassed) {
+    console.error(
+      `\nEval FAILED: ${gates.filter((g) => !g.passed).map((g) => g.name).join(", ")}`
+    );
+    process.exit(1);
+  }
 }
 
 main().catch((err) => {

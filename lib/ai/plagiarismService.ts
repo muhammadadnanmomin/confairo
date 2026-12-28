@@ -17,7 +17,7 @@ export interface FastAPIMatchedSpan {
   source_id: string;
   source_title: string;
   source_url: string | null;
-  source_type: "internal_corpus" | "arxiv" | "semantic_scholar" | "crossref";
+  source_type: "internal_corpus" | "arxiv" | "openalex" | "semantic_scholar" | "crossref";
   lexical_score: number;
   semantic_score: number;
   combined_score: number;

@@ -373,6 +373,7 @@ export async function POST(req: NextRequest) {
             : `Checked ${pyResult.sources_checked} internal/external academic source(s) in ${pyResult.latency_ms}ms using ${pyResult.embedding_backend}. No significant span overlaps detected.`,
           writing_quality: `Vocabulary diversity: ${Math.round(pyResult.stylometrics.vocabulary_diversity * 100)}%, repetition ratio: ${pyResult.stylometrics.repetition_ratio}, stylometric AI-likeness: ${pyResult.stylometrics.ai_risk_score}/100.`,
           structural_analysis: structural,
+          llm_score: pyResult.risk_score,
           matched_spans: pyResult.matched_spans,
           stylometrics: pyResult.stylometrics,
           sources_checked: pyResult.sources_checked,

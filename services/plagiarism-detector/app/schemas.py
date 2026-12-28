@@ -29,7 +29,7 @@ class MatchedSpan(BaseModel):
     source_id: str
     source_title: str
     source_url: Optional[str] = None
-    source_type: Literal["internal_corpus", "arxiv", "semantic_scholar", "crossref"]
+    source_type: Literal["internal_corpus", "arxiv", "openalex", "semantic_scholar", "crossref"]
     lexical_score: float = Field(..., ge=0.0, le=1.0)
     semantic_score: float = Field(..., ge=0.0, le=1.0)
     combined_score: float = Field(..., ge=0.0, le=1.0)

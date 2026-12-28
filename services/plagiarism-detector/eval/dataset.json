@@ -1,0 +1,128 @@
+{
+  "corpus": [
+    {
+      "id": "src-transformer",
+      "title": "Attention Mechanisms for Sequence Modeling",
+      "text": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. We propose a new simple network architecture based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on machine translation tasks show these models are superior in quality while being more parallelizable and requiring significantly less time to train.",
+      "url": "https://arxiv.org/abs/1706.03762"
+    },
+    {
+      "id": "src-rag",
+      "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP",
+      "text": "Large pre-trained language models store factual knowledge in their parameters, but accessing and precisely manipulating knowledge remains difficult. We explore a general-purpose fine-tuning recipe for retrieval-augmented generation models that combine parametric memory with non-parametric dense vector index memory. Our models generate more specific, diverse, and factual language than parametric-only baselines.",
+      "url": "https://arxiv.org/abs/2005.11401"
+    },
+    {
+      "id": "src-federated",
+      "title": "Privacy-Preserving Federated Learning in Healthcare",
+      "text": "Hospitals face strict regulatory barriers when sharing patient records across institutions to train diagnostic classifiers. Federated learning enables collaborative model training by transmitting only encrypted gradient updates to a central aggregation server while raw medical images remain on local hospital infrastructure. Across three multi-center radiology benchmarks, federated training matched centralized performance within two percent accuracy.",
+      "url": "https://arxiv.org/abs/2103.00001"
+    },
+    {
+      "id": "src-soil",
+      "title": "Remote Sensing for Crop Yield Forecasting",
+      "text": "Satellite multispectral imagery provides timely indicators of vegetation stress across regional agricultural zones. By combining normalized difference vegetation indices with historical rainfall and soil moisture readings inside a gradient-boosted regression pipeline, seasonal wheat yield forecasts improved by fourteen percent in mean absolute error over traditional weather-only statistical models.",
+      "url": "https://arxiv.org/abs/2204.00002"
+    }
+  ],
+  "cases": [
+    {
+      "id": "copy-1",
+      "category": "exact_copy",
+      "label": 1,
+      "title": "Sequence Models with Self-Attention",
+      "text": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. We propose a new simple network architecture based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Our additional ablation evaluates batch sizes from 32 to 256."
+    },
+    {
+      "id": "copy-2",
+      "category": "exact_copy",
+      "label": 1,
+      "title": "Dense Retrieval for Open-Domain QA",
+      "text": "We explore a general-purpose fine-tuning recipe for retrieval-augmented generation models that combine parametric memory with non-parametric dense vector index memory. Our models generate more specific, diverse, and factual language than parametric-only baselines. Further evaluation confirms strong gains on multi-hop benchmarks."
+    },
+    {
+      "id": "copy-3",
+      "category": "exact_copy",
+      "label": 1,
+      "title": "Collaborative Radiology Modeling",
+      "text": "Federated learning enables collaborative model training by transmitting only encrypted gradient updates to a central aggregation server while raw medical images remain on local hospital infrastructure. Across three multi-center radiology benchmarks, federated training matched centralized performance within two percent accuracy."
+    },
+    {
+      "id": "copy-4",
+      "category": "exact_copy",
+      "label": 1,
+      "title": "Wheat Forecasting from Satellites",
+      "text": "By combining normalized difference vegetation indices with historical rainfall and soil moisture readings inside a gradient-boosted regression pipeline, seasonal wheat yield forecasts improved by fourteen percent in mean absolute error over traditional weather-only statistical models."
+    },
+    {
+      "id": "para-1",
+      "category": "paraphrase",
+      "label": 1,
+      "title": "Recurrence-Free Neural Translation",
+      "text": "Prevailing sequence-to-sequence systems rely heavily on stacked recurrent or convolutional layers linking an encoder to a decoder. We introduce a lightweight neural design built exclusively around self-attention, eliminating recurrence and convolutions altogether. Translation benchmarks confirm higher output quality, greater parallelism, and much shorter training runs."
+    },
+    {
+      "id": "para-2",
+      "category": "paraphrase",
+      "label": 1,
+      "title": "Hybrid Memory Language Generation",
+      "text": "Pre-trained language models keep world knowledge inside their weights, yet updating or querying specific facts stays challenging. We study retrieval-augmented generation architectures that pair parametric weights with a non-parametric dense vector index. Resulting outputs are more factual, varied, and concrete compared with purely parametric baselines."
+    },
+    {
+      "id": "para-3",
+      "category": "paraphrase",
+      "label": 1,
+      "title": "Multi-Hospital Training Without Sharing Records",
+      "text": "Strict privacy laws stop clinics from pooling patient records for diagnostic machine learning. Through federated learning, sites send only encrypted gradient updates to an aggregator while keeping original medical scans locally. On three radiology benchmarks across multiple hospitals, federated models stayed within two percent of centralized accuracy."
+    },
+    {
+      "id": "para-4",
+      "category": "paraphrase",
+      "label": 1,
+      "title": "Estimating Regional Wheat Harvests",
+      "text": "Multispectral satellite imagery reveals crop stress across large farming areas early in the season. Integrating vegetation indices with precipitation and soil moisture data in a gradient-boosted model cut wheat yield prediction error by fourteen percent relative to weather-only statistical baselines."
+    },
+    {
+      "id": "clean-1",
+      "category": "clean",
+      "label": 0,
+      "title": "Graph Algorithms for Urban Traffic Signals",
+      "text": "City intersections suffer severe congestion during peak commuting hours when fixed-timer traffic lights fail to adapt. We formulate signal timing as a multi-agent reinforcement learning problem over a directed road graph and test it inside a microsimulation of twelve downtown corridors, lowering average waiting time by nineteen percent."
+    },
+    {
+      "id": "clean-2",
+      "category": "clean",
+      "label": 0,
+      "title": "Battery Degradation in Electric Buses",
+      "text": "Lithium iron phosphate battery packs deployed in municipal bus fleets degrade unevenly under high ambient temperatures. Using two years of telemetry from forty-five buses, we fit a survival model predicting capacity fade thresholds and schedule depot charging cycles to extend pack lifetime."
+    },
+    {
+      "id": "clean-3",
+      "category": "clean",
+      "label": 0,
+      "title": "Compiler Optimizations for WebAssembly",
+      "text": "Browser-based scientific applications increasingly rely on WebAssembly for portable near-native speed. We implement a loop-unrolling and SIMD vectorization pass targeting matrix multiplication kernels, achieving a 1.8x speedup across three desktop browsers without increasing binary download size significantly."
+    },
+    {
+      "id": "clean-4",
+      "category": "clean",
+      "label": 0,
+      "title": "Acoustic Monitoring of Coral Reef Biodiversity",
+      "text": "Underwater hydrophones capture continuous soundscapes that reflect fish activity and reef health across seasonal cycles. By training a lightweight spectrogram classifier on labeled recordings from four marine sanctuaries, conservation teams can monitor recovery trends autonomously with minimal battery draw."
+    },
+    {
+      "id": "clean-5",
+      "category": "clean",
+      "label": 0,
+      "title": "Quantum Error Mitigation on Noisy Processors",
+      "text": "Near-term superconducting qubits remain sensitive to readout bias and gate decoherence during shallow variational circuits. We benchmark zero-noise extrapolation combined with randomized compiling on eight-qubit chemistry simulations, narrowing ground-state energy error under realistic hardware noise profiles."
+    },
+    {
+      "id": "clean-6",
+      "category": "clean",
+      "label": 0,
+      "title": "Accessible Typography for Dyslexic Readers",
+      "text": "Reading speed and comprehension vary substantially with letter spacing, x-height, and line width on mobile displays. In a randomized crossover study involving sixty-four adult participants, slightly wider tracking and shorter line lengths reduced self-reported visual fatigue during long-form article reading."
+    }
+  ]
+}

@@ -7,6 +7,8 @@ Endpoints:
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
 
@@ -14,7 +16,10 @@ from .embeddings import EmbeddingService
 from .matcher import analyze_submission
 from .schemas import CheckRequest, CheckResponse
 
-load_dotenv()
+_SERVICE_ROOT = Path(__file__).resolve().parent.parent
+# Load root Confairo .env.local first (if running inside the monorepo), then local .env
+load_dotenv(_SERVICE_ROOT.parent.parent / ".env.local")
+load_dotenv(_SERVICE_ROOT / ".env")
 
 app = FastAPI(
     title="Confairo Semantic Plagiarism Service",

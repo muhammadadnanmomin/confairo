@@ -15,6 +15,11 @@ import {
   getPlagiarismHeuristicFallback,
 } from "@/lib/ai/provider";
 import { checkAICredits, consumeAICredit, getAIUsage } from "@/lib/ai/credits";
+import {
+  callPlagiarismService,
+  getPlagiarismServiceUrl,
+  type FastAPICorpusDocument,
+} from "@/lib/ai/plagiarismService";
 
 // ── Constants ─────────────────────────────────────────────────
 const MODEL_VERSION = "plagiarism-v3.0";
@@ -314,7 +319,90 @@ export async function POST(req: NextRequest) {
     // 8. Record cooldown
     if (userId) recordRequest(userId, `plagiarism:${submissionId}`);
 
-    // 9. LLM analysis (NEVER throws — returns null on failure)
+    // 8b. Primary path: Python FastAPI Hybrid Plagiarism Service (if configured)
+    if (getPlagiarismServiceUrl()) {
+      let corpus: FastAPICorpusDocument[] = [];
+      try {
+        const { data: peers } = await supabaseServer
+          .from("paper_submissions")
+          .select("id, title, abstract")
+          .eq("conference_id", paper.conference_id)
+          .neq("id", submissionId)
+          .limit(10);
+
+        corpus = (peers ?? [])
+          .filter((p) => typeof p.abstract === "string" && p.abstract.trim().length >= 40)
+          .map((p) => ({
+            id: p.id,
+            title: p.title || "Conference Submission",
+            text: p.abstract!.trim(),
+            url: null,
+          }));
+      } catch {
+        corpus = [];
+      }
+
+      const pyResult = await callPlagiarismService({
+        submissionId,
+        title: paper.title || "",
+        text: cleanedText,
+        corpus,
+        checkExternalApis: true,
+        maxExternalResults: 6,
+        mode: "hybrid",
+      });
+
+      if (pyResult) {
+        const sections = pyResult.matched_spans
+          .slice(0, MAX_SUSPICIOUS_SECTIONS)
+          .map((span) => ({
+            text: span.query_span.slice(0, 150),
+            reason: `${span.match_type.replace("_", " ")} (${Math.round(span.combined_score * 100)}% combined: lex ${Math.round(span.lexical_score * 100)}%, sem ${Math.round(span.semantic_score * 100)}%) — ${span.source_title}`,
+            source_url: span.source_url,
+            source_type: span.source_type,
+          }));
+
+        const riskLevel = pyResult.risk_level;
+        const resultData = {
+          risk_score: pyResult.risk_score,
+          risk_level: riskLevel,
+          actionable_message: getActionableMessage(riskLevel),
+          suspicious_sections: sections,
+          insights: pyResult.matched_spans.length
+            ? `Checked ${pyResult.sources_checked} internal/external academic source(s) in ${pyResult.latency_ms}ms using ${pyResult.embedding_backend}. Found ${pyResult.matched_spans.length} overlapping span pair(s).`
+            : `Checked ${pyResult.sources_checked} internal/external academic source(s) in ${pyResult.latency_ms}ms using ${pyResult.embedding_backend}. No significant span overlaps detected.`,
+          writing_quality: `Vocabulary diversity: ${Math.round(pyResult.stylometrics.vocabulary_diversity * 100)}%, repetition ratio: ${pyResult.stylometrics.repetition_ratio}, stylometric AI-likeness: ${pyResult.stylometrics.ai_risk_score}/100.`,
+          structural_analysis: structural,
+          matched_spans: pyResult.matched_spans,
+          stylometrics: pyResult.stylometrics,
+          sources_checked: pyResult.sources_checked,
+          embedding_backend: pyResult.embedding_backend,
+          service_latency_ms: pyResult.latency_ms,
+        };
+
+        const modelUsed = `fastapi-hybrid:${pyResult.embedding_backend}`;
+        await cacheResult(submissionId, resultData, modelUsed);
+
+        if (paper.conference_id) {
+          await consumeAICredit(paper.conference_id);
+        }
+        const freshUsage = paper.conference_id ? await getAIUsage(paper.conference_id) : null;
+
+        return NextResponse.json({
+          success: true,
+          result: resultData,
+          model: modelUsed,
+          source: "fastapi",
+          provider: "fastapi",
+          modelVersion: MODEL_VERSION,
+          cached: false,
+          fallback: false,
+          usage: freshUsage ? { used: freshUsage.used_credits, total: freshUsage.total_credits } : null,
+        });
+      }
+    }
+
+    // 9. Fallback path: LLM analysis (NEVER throws — returns null on failure)
     const llmText = prepareTextForLLM(cleanedText);
     const plagiarismPrompt = `You are an academic integrity assistant. Identify similarity patterns in research papers:
 - Repetitive phrasing or sentence structures

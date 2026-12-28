@@ -97,7 +97,7 @@ def main() -> None:
         )
         cat_summary = " | ".join(
             f"{sum(cat_hits.get(cat, []))}/{len(cat_hits.get(cat, []))}"
-            for cat in ("exact_copy", "paraphrase", "clean")
+            for cat in ("exact_copy", "paraphrase", "clean", "hard_negative")
         )
         category_rows.append(f"| `{mode}` | {cat_summary} |")
 
@@ -107,13 +107,18 @@ def main() -> None:
             f"(TP={tp} FP={fp} TN={tn} FN={fn})"
         )
 
+    n_exact = sum(1 for c in cases if c["category"] == "exact_copy")
+    n_para = sum(1 for c in cases if c["category"] == "paraphrase")
+    n_clean = sum(1 for c in cases if c["category"] == "clean")
+    n_hard = sum(1 for c in cases if c["category"] == "hard_negative")
+
     report = "\n".join(
         [
             "# Plagiarism Detector Evaluation Report",
             "",
             f"- **Embedding Backend:** `{embedder.backend}`",
             f"- **Corpus Size:** {len(corpus)} source papers",
-            f"- **Test Set:** {len(cases)} cases (4 exact copy, 4 paraphrased, 6 clean)",
+            f"- **Test Set:** {len(cases)} cases ({n_exact} exact copy, {n_para} paraphrased, {n_clean} clean, {n_hard} hard-negative same-domain)",
             "",
             "## Mode Comparison",
             "",
@@ -123,8 +128,8 @@ def main() -> None:
             "",
             "## Accuracy by Category (Correct / Total)",
             "",
-            "| Mode | Exact Copy | Paraphrase | Clean |",
-            "| --- | ---: | ---: | ---: |",
+            "| Mode | Exact Copy | Paraphrase | Clean | Hard Negative (Same Domain) |",
+            "| --- | ---: | ---: | ---: | ---: |",
             *category_rows,
             "",
         ]

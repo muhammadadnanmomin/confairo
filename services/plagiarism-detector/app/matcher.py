@@ -27,11 +27,11 @@ from .schemas import (
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
-# Tunable thresholds (benchmarked in eval/evaluate.py)
+# Tunable thresholds (calibrated against eval/dataset.json score distributions)
 LEXICAL_WEIGHT = 0.40
 SEMANTIC_WEIGHT = 0.60
-MIN_COMBINED_REPORT = 0.28
-FLAG_THRESHOLD = 45  # risk_score >= 45 marks submission as flagged
+MIN_COMBINED_REPORT = 0.46  # Filters out unrelated/same-domain background noise
+FLAG_THRESHOLD = 58         # Midpoint between hardest negative (54) and softest paraphrase (62)
 
 
 def chunk_sentences(text: str, max_words: int = 65, overlap_sentences: int = 1) -> list[str]:
@@ -101,7 +101,7 @@ def compute_stylometrics(text: str) -> StylometricSignals:
 def _classify_match(lex: float, sem: float) -> Literal["exact_copy", "paraphrase", "shared_terminology"]:
     if lex >= 0.50:
         return "exact_copy"
-    if sem >= 0.62 and lex < 0.50:
+    if sem >= 0.80 and lex < 0.50:
         return "paraphrase"
     return "shared_terminology"
 

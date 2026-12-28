@@ -123,6 +123,48 @@
       "label": 0,
       "title": "Accessible Typography for Dyslexic Readers",
       "text": "Reading speed and comprehension vary substantially with letter spacing, x-height, and line width on mobile displays. In a randomized crossover study involving sixty-four adult participants, slightly wider tracking and shorter line lengths reduced self-reported visual fatigue during long-form article reading."
+    },
+    {
+      "id": "hard-1",
+      "category": "hard_negative",
+      "label": 0,
+      "title": "Sparse Attention Patterns for Long Genomics Sequences",
+      "text": "Processing megabase DNA reads exceeds the quadratic memory footprint of standard self-attention layers. We design a dilated block-sparse attention kernel tailored to chromosome folding motifs, cutting peak GPU memory by seventy percent while preserving splice-site prediction accuracy on human reference assemblies."
+    },
+    {
+      "id": "hard-2",
+      "category": "hard_negative",
+      "label": 0,
+      "title": "Evaluating Citation Precision in Retrieval-Augmented Assistants",
+      "text": "Even when retrieval-augmented systems surface relevant passages, language models sometimes attach citations to unsupported claims. We introduce an automated claim-entailment audit built on natural language inference checkpoints and benchmark three prompting templates across legal and biomedical question-answering suites."
+    },
+    {
+      "id": "hard-3",
+      "category": "hard_negative",
+      "label": 0,
+      "title": "Handling Non-IID Client Drift in Federated Speech Recognition",
+      "text": "Mobile voice keyboards exhibit pronounced accent and vocabulary skew across geographic regions, destabilizing federated averaging rounds. Our adaptive client-weighting scheduler rebalances gradient contributions using local perplexity estimates, shrinking word error rate gaps for underrepresented dialects without additional communication rounds."
+    },
+    {
+      "id": "hard-4",
+      "category": "hard_negative",
+      "label": 0,
+      "title": "Drone Thermal Imaging for Vineyard Irrigation Scheduling",
+      "text": "Low-altitude thermal cameras mounted on autonomous quadcopters detect canopy water stress days before visible leaf wilting emerges. Integrating hourly canopy-air temperature differentials with drip-valve flow logs reduced seasonal irrigation volume by twenty-two percent across three Mediterranean test plots."
+    },
+    {
+      "id": "hard-5",
+      "category": "hard_negative",
+      "label": 0,
+      "title": "Quantizing Decoder-Only Transformers for Edge Microcontrollers",
+      "text": "Deploying language models on memory-constrained IoT boards requires aggressive weight compression beyond eight-bit integers. We combine outlier-aware mixed-precision quantization with fused lookup-table matrix kernels, fitting a compact instruction-tuned checkpoint inside four megabytes of SRAM with minimal perplexity degradation."
+    },
+    {
+      "id": "hard-6",
+      "category": "hard_negative",
+      "label": 0,
+      "title": "Differential Privacy Budgets for Cross-Silo Medical Imaging",
+      "text": "Radiology consortia often disagree on how tightly to calibrate noise injection during multi-institution training. We derive an accounting curve linking Renyi privacy loss directly to tumor-segmentation Dice scores, giving hospital ethics boards an interpretable trade-off chart before approving deployment."
     }
   ]
 }
